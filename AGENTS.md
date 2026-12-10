@@ -1,159 +1,247 @@
-# mupen64plus-ae-turnip — repository-local agent instructions
+# AGENTS.md — Mupen64Plus-AE Turnip Edition
 
-This file holds only repo-specific details that the global protocol does not.
-It strengthens the global loop; it does not waive independent review,
-evidence rules, explicit staging, or the no-reuse-of-PASS rule.
+> **Repository:** `pwnedbygary/mupen64plus-ae-turnip`  
+> **Package ID:** `org.mupen64plusae.turnip.pwnedbygary` (debug builds use `.debug` suffix)  
+> **Scope:** Authoritative operating manual for LLM coding agents performing edits, reviews, refactors, upstream cherry-picks, and release preparation in this repository.
 
-For the N64DD investigation, `docs/LOCAL_AGENT_INSTRUCTIONS.md` (plus
-`docs/N64DD_NEXT_TEST_RUNBOOK.md` and `docs/DEVELOPMENT_PROCESS.md`) remains
-authoritative for that scope. This file adds the Turnip UI / device-test /
-signing lessons mined from the theme-preset crash-fix sessions, and points to
-the rule for sharing the test device with other agent sessions (section 3).
+---
 
-## 1. Canonical toolchain and builds (verify, do not invent)
+## 1. Mission & Core Operating Principles
 
-- Toolchain (per `README.md` / `replit.md`): Android SDK Platform 34,
-  Build Tools 34.0.0, NDK 26.1.10909125, CMake 3.22.1, JDK 17.
-- Gradle: always use the wrapper (`./gradlew`); it pins Gradle 8.4 / AGP 8.2.2.
-  The system `gradle` 9.7.1 is not a substitute.
-- Debug APK (no signing secrets needed):
-  `./gradlew assembleDebug` or `./gradlew :app:assembleDebug --console=plain`
-  Output: `app/build/outputs/apk/debug/Mupen64PlusAE-debug.apk`
-  (Replit-only alternative: `./tools/replit-build.sh`.)
-- Release APK: minify enabled, so allow several minutes. Requires the local
-  `keystore.properties` mechanism (`app/build.gradle:31-48,77-86`).
-  Without it, any `*assemble*Release*`/`*bundle*Release*` task fails fast with
-  "Release signing is not configured". Verify with
-  `tools/verify-release-apk.sh` where applicable.
-- Host suites: `tools/test-dd-*.sh`. If host `gcc` fails to exec `cc1`/`cc1plus`
-  (`posix_spawnp: No such file or directory`), the reviewed substitution is
-  `CC=clang CXX=clang++`; record it per run. Full D4 ledger example is in
-  `docs/N64DD_NEXT_TEST_RUNBOOK.md`.
-- Native symbol exports: `mupen64plus-core/upstream/src/api/api_export.ver` is
-  the export gate for the core `.so` — new native entry points must be listed
-  there or they link yet stay invisible to `System.loadLibrary` callers.
-  Verify with `nm -D` / `readelf` against the merged/packaged `.so`, never
-  `cxx` intermediates; read the exact link command from
-  `app/build/intermediates/cxx/.../build_command_*` instead of hand-rolling
-  `ndk-build` invocations.
-- rcheevos is vendored per `mupen64plus-core/rcheevos/VENDOR.md` (pin, file
-  list, deliberately excluded `md5.c` — the core's
-  `upstream/subprojects/md5/md5.c` already provides `md5_*`). Update the
-  vendored set via that record, never hand-edit copies; glue lives in
-  `upstream/src/api/ra_glue.{c,h}`, wired via `mupen64plus-core/mupen64plus-core.mk`.
-- This is a native multi-module Android app; there is no browser preview.
+1. **Preserve fork identity and stability.** This repository is a modernized fork of Mupen64Plus-AE featuring custom Turnip GPU driver loading (via `libadrenotools`), N64DD + `WritableROM` persistence, RetroAchievements (`rcheevos`) with hardcore enforcement, an updated `mupen64plus-core`, and a custom Glassmorphic/Neon UI engine. Never regress fork-specific features when pulling upstream fixes or refactoring.
+2. **Evidence over assumption.** Read the relevant source files, build scripts, and recent release docs (`docs/`) before proposing or applying edits. Never guess JNI signatures, Gradle properties, `mupen64plus.ini` keys, or native ABI flags.
+3. **Minimal, surgical diffs.** Change only what is required for the task. Do not perform unrequested formatting sweeps, renames, or unrelated refactors—especially inside vendored C/C++ trees (`mupen64plus-core`, `adrenotools`, video/RSP plugins).
+4. **Strict verification honesty.** Always distinguish what was **compiled**, **unit-tested on host**, **verified under QEMU**, **inspected by code reading only**, and **tested on physical Android hardware**. Never claim device-level verification unless a human or connected device actually ran the test.
+5. **Local/shared-device rules.** If the user or environment defines a global shared-device rule (e.g., ADB device locking or shared test hardware coordination), obey it before running any `adb` install, logcat, or instrumentation command.
 
-## 2. Package and signing identities (mechanism only, never credentials)
+---
 
-- `keystore.properties` and `*.keystore` are gitignored (`.gitignore:63-64`).
-  Never display, log, commit, or publish their contents.
-- `app/build.gradle:24`: release `applicationId =
-  "org.mupen64plusae.turnip.pwnedbygary"`; `debug` adds
-  `applicationIdSuffix ".debug"` (`app/build.gradle:58`), so debug and release
-  install side by side.
-- A debug key cannot update an install signed with the original key. Never
-  uninstall or clear app data to bypass a signature mismatch; preserve saves
-  and arrange backup/restore before device testing.
-- For unfixed-commit worktrees: copy the gitignored signing files with absolute
-  paths (a bare `cp` run in the wrong directory silently lands in the wrong
-  place), build, then delete the temp worktree + keystore copies + `/tmp`
-  device scripts when done, leaving the tree clean.
+## 2. Repository Map & Toolchain
 
-## 3. Device testing — Retroid Pocket 6 + uiautomator2 gotchas
+### Build Prerequisites
+- **JDK:** 17
+- **Android SDK:** Platform 34 (`targetSdk 34`, `minSdk 23`), Build Tools `34.0.0`
+- **NDK:** `26.1.10909125`
+- **CMake:** `3.22.1`
+- **Target ABIs:** `arm64-v8a` (primary, required for Turnip), `armeabi-v7a`, `x86`, `x86_64`
 
-### Sharing the RP6 with other agent sessions
+### Build & Emulator Environment (cachy-pwn)
+- **JDK:** Temurin `17.0.21.1` at `~/.local/jdk17`
+- **Android SDK:** `~/.local/android-sdk` — Platform 34, Build Tools `34.0.0`, NDK `26.1.10909125`, CMake `3.22.1`
+- **Gradle wrapper:** `8.4`
+- The repository lives on a **noexec mount**; run builds and emulator work from worktrees under `/tmp/opencode`.
+- Debug build command:
+  ```bash
+  JAVA_HOME=$HOME/.local/jdk17 ANDROID_HOME=$HOME/.local/android-sdk ANDROID_SDK_ROOT=$HOME/.local/android-sdk PATH=$HOME/.local/jdk17/bin:$PATH bash ./gradlew --no-daemon assembleDebug
+  ```
+- Emulator verification runs locally on cachy-pwn. Report honestly what was compiled, host-tested, emulator-tested, or only read (see §1 and §8).
 
-- The RP6 (model `Retroid_Pocket_6` in `adb devices -l`, read through the
-  shared-device rule's filter, which drops the serial column) is shared with
-  other agent sessions. Before any use of it, N64DD work and log captures
-  included, follow that rule, which is outside this repository: "Shared
-  devices", section 9 of `~/LLM-Projects/AGENTS.md` (also section 10 of
-  `~/.config/opencode/AGENTS.md`). In short: ask every other active session,
-  hold `~/phobos-work/rp6.lock`, tell the same sessions when you take and
-  release it, share the one adb server, and leave the RP6 as you found it.
-- This repository is public: name the RP6 by its model, never by its serial
-  number, in files, commit messages and pull request text. If you find the
-  serial in older files or history, do not copy it, and leave removing it to
-  Gary.
-- While you hold the lock, touch only this app's packages
-  (`org.mupen64plusae.turnip.pwnedbygary` and its `.debug` variant) and the
-  files you made. If anything other than the frontend (`com.nendo.argosy`) is
-  in front, this app included unless you opened it yourself, Gary may be
-  using the RP6: do not switch away; wait or ask him.
-- On the RP6 the `.debug` variant keeps its saves under `files/GameData` in
-  its data folder, which `adb shell run-as` can read: that is what to back up
-  before an install or a game can write it. If its game data is set to an
-  external folder, the app copies the game's saves from there when a game
-  starts and back when it ends, so back that folder up too. `run-as` cannot
-  read the release package, which is not debuggable: leave a release install
-  that you did not make alone.
-- Never clear the RP6's logcat (`adb logcat -c`): its buffers hold other apps'
-  history. Note the device's time instead, and read the log from it with
-  `adb logcat -t '<time>'`, which prints the lines since then and exits;
-  `-T '<time>'` keeps printing, which makes it a capture, a long use under the
-  rule.
+### Module Architecture
 
-### Testing gotchas
+| Path | Responsibility | Change Sensitivity |
+| :--- | :--- | :--- |
+| `app/` | Android app, Glassmorphic/Neon UI & 27 themes, Turnip driver manager, RetroAchievements UI/JNA client, gallery, `RomDatabase.java`, preferences | Medium–High |
+| `ae-bridge/` | JNI/native bridge between Android layer and `mupen64plus-core` (including video-extension hooks) | High (ABI/JNI boundary) |
+| `adrenotools/` | Vendored `libadrenotools` (BSD-2-Clause) and `bcenabler_patch.h` for custom Vulkan driver loading | High (driver crash risk) |
+| `build_common/` | Shared Gradle configuration and release version metadata (`versionCode`, `versionName`) | High (release & update checker) |
+| `mupen64plus-core/` | Forked N64 emulator core (upstream fixes, N64DD, `WritableROM`, `rcheevos`, 256 MB ROM limit, 16 MB RDRAM) | Critical |
+| `mupen64plus-video-parallel/` | ParaLLEl Vulkan renderer (Turnip target, on-disk `VkPipelineCache`, bounded 100 ms scanout fence wait) | High |
+| `mupen64plus-video-gliden64/` | GLideN64 video plugin (builds FreeType 2.15.0 from source) | High |
+| `mupen64plus-video-gln64/`, `mupen64plus-video-rice/` | Legacy video plugins | Medium |
+| `mupen64plus-audio-android/` | Android audio plugin (builds SoundTouch 2.4.1 from source) | Medium |
+| `mupen64plus-input-android/`, `mupen64plus-input-raphnet/` | Input plugins | Medium |
+| `mupen64plus-rsp-cxd4/`, `mupen64plus-rsp-hle/`, `mupen64plus-rsp-parallel/` | RSP plugins | High |
+| `miniupnp-bridge/` | Netplay networking stack (`SDL_net`, `miniupnpc`, `libnatpmp` built from source) | Medium |
+| `docs/`, `doc/`, `fastlane/` | Release notes (`RELEASE_V*.md`), device verification logs, store metadata | Low |
+| `LICENSES.md`, `replit.md` | Third-party license notices and architecture/dev notes | Medium (keep in sync) |
 
-- Use only the adb binary that runs the shared adb server, `/usr/bin/adb` on
-  this PC. Install with `adb -s <address> install -r`, with the RP6's Wi-Fi
-  address from the shared-device rule (over USB, `-d` or `-t <id>` instead);
-  never uninstall/clear data to hide evidence.
-- Disable auto-sleep for the session (put back what you found) and wake
-  before each capture. Symptoms of a slept display: empty hierarchy + ~395-byte
-  black screenshots. Distinguish sleep from crash with screen/power state + a
-  fresh real framebuffer (~80 KB awake) before concluding.
-- Navigate promptly; capture *immediately* after each click with retries.
-  After an activity `recreate()`, re-dump the full UI to reorient — the preset
-  dialog closes on recreate (expected) and must be reopened for round two.
-- Hierarchy filters must include preference rows: they use `android:` ids, not
-  the app package. A filter on the app package alone hides them.
-- Filter the Argos frontend overlay out of dumps; it pollutes the hierarchy.
-- This uiautomator2 build has no `Device.tap` and `app_start` is broken.
-  Use direct `d(text=...).click()` where supported (manual bounds parsing is
-  fragile) and `monkey` for launches. For tap bursts, chain raw `input tap`
-  commands in a single shell call — faster and sufficient for stacking
-  pressure (observed: 14 taps/0.72s, 20 taps/1.02s, 100-event monkey flood in
-  ~82 ms).
-- Theme navigation: drawer shows only 4 entries; Theme lives one level deeper
-  under Settings. Preset row is "Color presets" under the Theme screen
-  (user path was Settings → Display → Themes; verify against the live prefs
-  list rather than assuming).
-- First-launch gates: notifications prompt (deny by resource ID, not text),
-  then a storage permission OK before reaching the gallery.
+---
 
-## 4. Theme-preset burst verification contract
+## 3. Non-Negotiable Technical Invariants
 
-- Note the device's time, fire the burst into the open preset dialog, then
-  read logcat from that time (`-t '<time>'`) and check:
-  `IllegalStateException` / `FATAL` / `AndroidRuntime` / `has been destroyed`
-  = 0; `top`/focused activity still ours (`ThemePrefsActivity`); dialogs still
-  dismissible via coordinate tap; prefs list intact; theme hex values change
-  across runs (last-wins applies).
-- Platform behavior observed on this device: tap 1 dismisses the dialog and
-  posts `recreate()`; the flood is then dropped as "not responsive" or arrives
-  after the posted `recreate()` (Looper FIFO — a later tap cannot jump ahead).
-  Expect `InputDispatcher: Not sending touch gesture ... not responsive` and
-  `Input channel ... was disposed` lines under flood. A second `recreate()`
-  piling onto the same instance is practically unreproducible here, so the
-  stacked-`recreate()` crash claim stays theoretical (code inspection) unless a
-  new repro shows otherwise.
-- Workflow preference: run the negative control (unfixed build, e.g. release
-  `8fec5507` alongside fixed debug `2c125771`) before calling a fix good.
-  Verification-only runs change no repo files (only `/tmp` scripts); expect
-  clean `git status --short` / empty `git diff --stat`.
-- State hygiene: uninstall the temporary unfixed release when done if only the
-  fixed debug should remain; record which package remains.
+Every edit and review **must** preserve these invariants unless the user explicitly instructs changing one:
 
-## 5. Branches, review, and handoff pointers
+### 3.1 Emulator Core (`mupen64plus-core`)
+- **No fast math on the core:** Keep `-ffast-math` disabled for `mupen64plus-core`. Floating-point NaN comparisons in the interpreters must remain IEEE-compliant.
+- **Memory & bounds safety:** All SRAM, FlashRAM, RDRAM, save-state, and `WritableROM` reads/writes/DMA transfers must be bounds-checked. Reject malformed Project64 save states (invalid RDRAM sizes) or M64P save states with unterminated event lists rather than reading/writing past buffers.
+- **Save-state compatibility & integrity:** Write version `1.9` save states while maintaining `1.8` load compatibility. Copy save-state fields using alignment-safe, processor-independent operations. Check file write **and** close errors so failed writes never freeze emulation or overwrite a valid Resume auto-save with a truncated file.
+- **Fork-specific core capabilities:** Preserve 256 MB ROM support, 16 MB RDRAM, Controller Pak isolation for players 2–4, Transfer Pak Game Boy trailing data preservation (e.g., RTC/clock bytes), and upstream dynamic recompiler uncached-memory handling.
+- **N64DD & `WritableROM` separation:**
+  - `WritableROM=True` is strictly opt-in per ROM in `mupen64plus.ini` and must remain independent of N64DD activation.
+  - Never mutate the user's original ROM file on disk. Persist modified bytes in `<game-name>.cart_ram` with region metadata in `<game-name>.cart_ram.idx`.
+  - Merge overlapping or adjacent index intervals while preserving unwritten gaps so original ROM bytes are never zeroed out on reload.
+  - Preserve explicit cartridge-first combo boot and per-game N64DD policy.
+- **Multi-ABI parity:** Never break 32-bit builds (`armeabi-v7a`, `x86`) when modifying pointer arithmetic, `size_t`/integer widths, or zip/save-state I/O.
 
-- Crash-fix work: branch `fix/theme-quick-switch-crash`, HEAD `2c1257717`
-  ("Fix theme preset quick-switch crash from stacked activity.recreate()"),
-  PR #4 → `master` at time of mining. Verify current branch/base before editing.
-- N64DD work: publication target `dd-eos-watchdog-checkpoint` (archive
-  `dd-eos-watchdog-archive-pre-v336-20260911` must not be merged back);
-  per-iteration handoff in `docs/HANDOFF_NEW.md` before review/commit.
-- Commit message keeps reviewer verdict + snapshot hashes + re-run checks;
-  stage explicit paths only. Global evidence labels (OBSERVED / DERIVED /
-  SUPPLIED-ONLY / HYPOTHESIS / UNKNOWN) apply to device claims too: host,
-  simulated, staged, and native/device results are not interchangeable.
+### 3.2 Turnip GPU Drivers & ParaLLEl Vulkan
+- **Automatic fallback:** Custom Turnip drivers apply to `mupen64plus-video-parallel` on `arm64-v8a` Android 9+ Adreno devices. If `libadrenotools` fails to load a custom driver, the app **must** fall back cleanly to the system Vulkan driver without crashing.
+- **Driver package validation:** Enforce standard `AdrenoToolsDrivers` zip validation (`meta.json` + driver `.so`) and reject incompatible drivers on import.
+- **Per-game override & caches:** Preserve per-game driver selection (including "force stock driver"), on-disk `VkPipelineCache` persistence, and the bounded 100 ms scanout fence wait (skip frame with rate-limited warning rather than hanging).
+
+### 3.3 RetroAchievements (`rcheevos`)
+- **Hardcore enforcement is strict:** In hardcore mode, deny save states, state slots, GameShark/cheats, fast-forward, frame advance, and audio sync. Resumed games and netplay must drop to casual mode.
+- **No false UI feedback:** When hardcore mode denies an action (or a user cancels a confirmation dialog), skip overwrite prompts, perform no state mutation, and never toast/announce a save or load that did not occur.
+- **Native/JNA parity:** Any signature change in `upstream/src/api/ra_glue.c` or `api_export.ver` must be mirrored immediately in the Java JNA bindings.
+
+### 3.4 ROM Database & Cover Art
+- **Revision bump required:** Whenever `mupen64plus.ini` is edited, increment the bundled database revision so existing installations re-extract and refresh it on next launch.
+- **Cover art naming contract:** Preserve the `GoodName` normalization rule in `RomDatabase.java` (text before first `" ("`, trimmed, stripping `'`, `.`, `!`, collapsing non-`[A-Za-z0-9_]` runs to `_`) so lookups against `pwnedbygary/mupen64plus-ae-turnip-coverart` stay intact.
+
+### 3.5 UI, Theming & Lifecycle
+- **No stacked recreation crashes:** `Gallery` and `Game` activities handle orientation changes in place. Never trigger stacked `activity.recreate()` loops on theme quick-switch or rotation; keep system-bar draw-behind behavior and avoid stale service broadcasts.
+- **Theme consistency:** New dialogs, popups, and menu rows must respect the active runtime theme (27 presets + custom accents, Glass Opacity, Card Glow) and update immediately on preset change.
+- **Gamepad accessibility:** Dialogs and settings screens (including the color picker) must remain operable via controller (`A`/`Start` confirm, `B` cancel).
+- **Title layout:** Preserve `StaticLayout`/`FontMetricsInt` programmatic measurement so multi-line romhack titles render without clipping.
+
+### 3.6 Privacy, Permissions & Licensing
+- **Zero telemetry / clean logs:** No ads, no analytics, and **never** log user email addresses, IP addresses, session tokens, passwords, or device names.
+- **Optional hardware declarations:** Keep Wi-Fi, fake touch, sensors, and portrait orientation declared as optional in `AndroidManifest.xml` (`android:required="false"`), and guard Wi-Fi/netplay code paths against devices without Wi-Fi (e.g., Ethernet-only Android TV).
+- **License hygiene:** Whenever adding, removing, or upgrading a vendored/source-built library (e.g., FreeType, libpng, SoundTouch, SDL_net, miniupnpc, libnatpmp, rcheevos, libadrenotools) or bundled artwork, update `LICENSES.md` in the same change.
+
+---
+
+## 4. Idempotence Standards
+
+All agentic workflows, code paths, scripts, and file edits in this repository must be **idempotent**—running the same step, migration, build, or state transition twice must produce the same result as running it once without duplicating data, corrupting files, or failing unexpectedly.
+
+### 4.1 Agent Workflow & Patch Idempotence
+- **Re-runnable edits:** Before adding an include, Gradle dependency, manifest permission, `mupen64plus.ini` entry, or license block, check whether it already exists. Update in place rather than appending duplicates.
+- **Re-runnable helper scripts:** Any shell or Python script written for codegen, ROM database updates, or asset checks must:
+  - Create directories with `mkdir -p` / `exist_ok=True`.
+  - Write outputs atomically (write to temp file in same directory, then rename) so interrupted runs never leave half-written files.
+  - Produce deterministic output (stable sorting, consistent line endings) so re-running yields a zero-diff `git status`.
+- **Clean build hygiene:** Never rely on stale `.gradle/`, `build/`, or `.cxx/` state. Do not commit generated artifacts (especially `.cxx/` under `adrenotools/` or native modules).
+
+### 4.2 Runtime & Storage Idempotence
+- **ROM database extraction:** Refreshing `mupen64plus.ini` on version bump must cleanly replace the extracted database without duplicating entries or wiping user per-game overrides.
+- **`WritableROM` index merging:** Applying overlapping or repeated writes to `<game-name>.cart_ram.idx` must converge to canonical merged non-overlapping intervals; re-loading the same `.cart_ram` + `.cart_ram.idx` onto the original ROM must produce byte-identical memory every time.
+- **Turnip driver import & extraction:** Re-importing the same driver zip or re-extracting on startup must overwrite cleanly into a deterministic internal path (or validate hash/version and no-op) without leaving orphaned `.so` files or duplicate driver list entries.
+- **Vulkan pipeline cache:** Reading a missing, stale, or driver-mismatched `VkPipelineCache` must gracefully recreate it without failing launch.
+- **Save-state & config writes:** Write to a temporary file and atomically replace on verified `fflush`/`fsync`/`close` (or preserve the prior valid file on error) so a failed write never corrupts existing user data.
+- **Broadcasts, listeners & lifecycle hooks:** Register/unregister receivers and lifecycle callbacks symmetrically so repeated `onResume`/`onConfigurationChanged`/theme-switch cycles never register duplicate listeners or trigger duplicate work.
+
+---
+
+## 5. Step-by-Step Editing Workflow
+
+Follow this sequence for every non-trivial task:
+
+1. **Discover & Scope**
+   - Inspect `git status` and recent `git log -n 10 --oneline` to understand current branch state and commit style.
+   - Read all target files **and** their immediate callers/bindings (e.g., Java caller + JNI wrapper in `ae-bridge/` + C implementation in `mupen64plus-core/`).
+   - Check `docs/` for relevant release notes or known issues (e.g., `docs/RETROACHIEVEMENTS_REMAINING_ISSUES.md`, latest `docs/RELEASE_V*.md`).
+2. **Plan Before Writing**
+   - Identify affected ABIs, Gradle modules, JNI/JNA boundaries, save/state formats, and `mupen64plus.ini` or `LICENSES.md` impacts.
+   - Verify whether any existing host tests cover the area or if new regression checks should be added.
+3. **Implement Surgically**
+   - Apply minimal, idiomatic edits matching the surrounding code style (Java in `app/`, C/C++ in native modules, Groovy/CMake in build files).
+   - Remove any temporary diagnostic tracing, verbose debug hooks, or snapshot dumps before finalizing (never ship investigation scaffolding in production code).
+   - Keep `versionCode`, `versionName`, and `fastlane/` metadata untouched unless the task explicitly asks for a release bump.
+4. **Verify Locally**
+   - Run the narrowest relevant build/test first, then broader verification:
+     ```bash
+     # Debug APK build (all configured ABIs)
+     ./gradlew assembleDebug
+
+     # Host JVM unit tests (if present/applicable)
+     ./gradlew testDebugUnitTest
+
+     # Lint / static checks when modifying app resources or manifest
+     ./gradlew lintDebug
+     ```
+   - Inspect `git diff` and `git status` to confirm zero untracked build artifacts (`.cxx/`, `.apk`, temporary logs) and zero unintended edits.
+5. **Report Clearly**
+   - Summarize what changed and why.
+   - List exact commands run and their outcomes.
+   - Explicitly state what was **not** tested (e.g., physical Adreno GPU Turnip loading, two-device netplay, UPnP router path, or save/reopen on device).
+
+---
+
+## 6. Code Review Checklist (Self-Review & PR Review)
+
+Before finishing any edit or approving a diff, audit against every applicable item:
+
+### Correctness & Native Safety
+- [ ] **Bounds & integer safety:** No buffer overflows, unchecked `memcpy`, signed/unsigned truncation, or unaligned accesses in C/C++ across 32-bit (`armeabi-v7a`, `x86`) and 64-bit (`arm64-v8a`, `x86_64`).
+- [ ] **Compiler flags:** `-ffast-math` remains **off** for `mupen64plus-core`.
+- [ ] **JNI / JNA contract:** Every native symbol name, parameter type, struct layout, and `api_export.ver` entry matches Java callers exactly.
+- [ ] **Error handling:** File I/O (`fopen`/`fwrite`/`fclose`), Vulkan/driver init, and network calls handle failure without freezing emulation or corrupting saves.
+
+### Fork Features & Compatibility
+- [ ] **Turnip fallback:** Custom driver failure falls back to system Vulkan cleanly; per-game "force stock driver" still works.
+- [ ] **RetroAchievements:** Hardcore mode blocks states, cheats, fast-forward, and frame advance; denied actions produce no false confirmation and no state mutation.
+- [ ] **Saves & ROMs:** Original ROMs are never modified; `WritableROM` index merging preserves gaps; v1.8 save states still load; `.debug` vs. release package IDs stay isolated.
+- [ ] **ROM database:** Any `mupen64plus.ini` edit includes a database revision bump and preserves cover-art `GoodName` normalization.
+
+### UI, Privacy & Release Hygiene
+- [ ] **UI & lifecycle:** No stacked `recreate()` calls; rotation handled in place; dialogs themed and gamepad-navigable.
+- [ ] **Privacy:** No emails, IPs, tokens, or device names logged; no analytics/ads introduced.
+- [ ] **Hardware features:** Optional hardware flags in `AndroidManifest.xml` remain optional.
+- [ ] **Licensing & repo cleanliness:** `LICENSES.md` updated for any dependency/asset change; no `.cxx/` artifacts, keystores, or secrets staged.
+- [ ] **Release alignment (release commits only):** `versionCode`, `versionName`, git tag, `build_common/`, `docs/RELEASE_V*.md`, and `fastlane/` all match so the GitHub update checker never offers a stale or self-referential update.
+
+---
+
+## 7. Upstream Cherry-Picking Protocol
+
+When backporting commits from upstream `mupen64plus-core` or plugins:
+
+1. **Record provenance:** Include the upstream commit SHA and summary in the commit message or PR description.
+2. **Audit against fork deltas:** Check every hunk against this fork's customizations (save naming, `rcheevos`, N64DD cart-first boot, `WritableROM`, 256 MB ROM limit, 16 MB RDRAM, `ae-bridge` hooks).
+3. **Check save-state and netplay impact:** If a backport alters save-state structs or core timing/determinism, document the exact version compatibility (`1.8` vs. `1.9`), memory footprint delta, and netplay version requirement in `docs/RELEASE_V*.md`.
+4. **Never blindly accept upstream build-system changes** that re-enable `-ffast-math`, drop 32-bit Android ABIs, or replace source-built libraries with prebuilt binaries.
+
+---
+
+## 8. Prohibited Actions
+
+Agents must **never**:
+- Commit `.cxx/`, `build/`, APKs, keystores, signing passwords, or RetroAchievements credentials/tokens.
+- Run destructive git commands (`git reset --hard`, `git push --force`, `git clean -fdx`) without explicit user approval.
+- Modify or delete user save files, ROMs, or release signing identities.
+- Ship temporary diagnostic hooks, frame-dumping code, or verbose per-frame logging in release branches.
+- Claim a change was "verified on device" or "works on Turnip/Adreno" when only host compilation or static review was performed.
+- Silently disable tests, suppress compiler warnings globally, or bypass hardcore-mode guards to make a change pass.
+- Run more than one Qwen4 job concurrently against a single PolyStrata server (see §9).
+- Mix requested `AGENTS.md` updates into a `fix/...`/`feat/...` issue branch; such updates get their own `docs/...` branch and commit.
+
+---
+
+## 9. Agent Orchestration & Local Models
+
+- **Division of labor:** the orchestrating agent plans, dispatches work, judges proof, commits, pushes, and talks to the user. Local Qwen4 agents do the grunt work (implementation) and the independent review work.
+- **Providers:**
+  - `strata` — cachy-llm PolyStrata at `http://192.168.1.254:8080/v1` (**preferred**)
+  - `strata-local` — cachy-pwn PolyStrata at `http://127.0.0.1:8080/v1` (acceptable; used for work that must run on that machine)
+  - Model: `qwen4-35b-a3b-gsq-rco-iq3_xxs`
+- **Single-slot servers:** each PolyStrata server runs **one request at a time** (`total_slots = 1`; `strata-poly` v1 refuses `--batch > 0` together with `--basinkv`). Run strictly ONE Qwen4 job per server at a time. One job on cachy-llm and one on cachy-pwn may run concurrently; never more than one in flight per machine. Extra requests only queue on the slot, thrash the conversation cache, and stall every job — do not spawn parallel agents on the same server.
+- **Context limits & stalls:** if a worker nears its context limit or stalls, interrupt it (`session.interrupt`) and start a fresh session with the task restated and an instruction to keep context lean. Worktree state persists across sessions.
+- **Branch & worktree discipline:** every agent that edits files works on its own `fix/...` or `feat/...` branch in its own worktree — never on `master` or another issue's branch. Requested updates to this `AGENTS.md` file get their own `docs/...` branch and commit, separate from issue branches — never mixed into a `fix/...`/`feat/...` branch.
+- **Independent review before every commit:** per `docs/DEVELOPMENT_PROCESS.md`, a separate Qwen4 agent performs a read-only review of the exact snapshot (base revision, intended paths, diff, and file hashes). The commit message records the verdict and the snapshot hashes. Stage explicit paths only; push non-force.
+- **Worker contract (avoid loops):**
+  - Hand each worker a bounded, verifiable task: exact files, line anchors and the exact patch or code snippet when the change is mechanical. Never ask a worker to explore the codebase.
+  - Tell the worker to open only the named files, read each at most once, make the edit before any further reading, and run the listed commands; if it cannot apply the edit, it must stop and report BLOCKED instead of re-reading.
+  - Give a hard budget and a stop rule, for example at most 15 tool calls, and stop and report if no file has been edited after the first 10.
+  - Split multi-file synthesis into one-file chunks; keep open-ended design in the orchestrator (or a stronger model) and use Qwen4 for bounded application, verification and review.
+  - Prefer a patch file or script the worker applies and verifies over open-ended editing.
+  - Watch the first turns: if the worker repeats "let me read/examine" without worktree changes, interrupt it and restart with a smaller, exact spec.
+  - Keep worker context small and restart in a fresh session when context pressure appears.
+
+## 10. Issue-Fix Workflow
+
+For GitHub-issue-driven work:
+
+1. Cut **one feature branch per issue** from `master` (`fix/...` or `feat/...`).
+2. Fix the issue, verify it, and obtain the independent review (§9).
+3. Commit on a **PASS** verdict and push (non-force).
+4. After all fixes land: build the debug APK and verify the fixes in a **local Android emulator on cachy-pwn** (see §2, Build & Emulator Environment).
+5. State honestly what was compiled, host-tested, emulator-tested, or only read.
+
+## 11. Branch Cleanup (Spring Cleaning)
+
+After verification is complete:
+
+- Inventory **every** local and remote branch.
+- Delete branches that are merged, outdated, or have no unique work to be committed.
+- **Keep** `master`/`main` and any branch with unique unmerged work; report those branches.
+- The user has authorized this cleanup; do not delete branches with unique unmerged work without asking.
