@@ -465,6 +465,14 @@ public class GameActivity extends AppCompatActivity implements PromptConfirmList
                 }
                 ReloadAllMenus();
                 mDrawerOpenState = true;
+
+                // The drawer hides its direct child while closed and openDrawer()
+                // animates, so the requestFocus() made right after opening fails in
+                // the landscape layout, where the sidebar is that direct child.
+                // Nothing else focuses the list afterwards, which left the D-pad and
+                // analog stick without a target (issue #57). The drawer is visible
+                // now, so the focus request succeeds.
+                mGameSidebar.requestFocus();
             }
 
             @Override
@@ -700,8 +708,7 @@ public class GameActivity extends AppCompatActivity implements PromptConfirmList
             }
 
             mDrawerLayout.openDrawer(GravityCompat.START);
-            //mGameSidebar.requestFocus();
-            mDrawerLayout.requestFocus();
+            mGameSidebar.requestFocus();
             ReloadAllMenus();
         }
 
