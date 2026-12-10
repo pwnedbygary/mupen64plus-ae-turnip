@@ -25,9 +25,10 @@ token-handling items and the remaining device-verification gaps.
 - Overwrite confirmation was skipped when hardcore would deny the save: the UI asked the service
   via `blockIfRaHardcore()` before prompting. Hardcore no longer denies saves, so that check and
   the method are gone (see "Save states and Resume under hardcore").
-- Fast-forward is blocked under hardcore: `CoreService.setCustomSpeed()` rejects speeds above
-  baseline (forcing baseline) and the UI does not flip its speed state; new toast
-  `ra_hardcoreFastForwardBlocked`.
+- Speed is locked under hardcore: `RaHardcoreRules.isSpeedAllowed` allows only 100%, so slow
+  motion is refused as well as fast-forward; `CoreService.blockIfRaHardcoreSpeed` forces the
+  core back to baseline and the UI does not flip its speed state; toast
+  `ra_hardcoreSpeedBlocked` (see "Speed lock under hardcore").
 - Announcement TOCTOU removed: `CoreService.saveState(filename, overwriting)` takes the
   overwrite decision from the UI instead of re-checking `exists()`.
 - Dead `LOAD_STATE_*` constants and `getLoadGameState()` removed (no callers; ABORTED is not
@@ -350,6 +351,20 @@ tried before the password.
 
 ## Issue #15 (branch `fix/ra-hardcore-speed-achievements`)
 Issue: https://github.com/pwnedbygary/mupen64plus-ae-turnip/issues/15 (stays open).
+
+### Issue #15 status (v340)
+- Fixed in code, collected in v340 (version code 340; PR #19, merged as `665e56c0d`):
+  achievements that read the game's memory unlock again, in hardcore and in softcore
+  ("Memory reads"); hardcore mode refuses fast-forward, slow motion, frame advance and audio
+  sync, and refuses save-state loads, cheats and GameShark while save states can still be made
+  ("Speed lock under hardcore", "Save states and Resume under hardcore"); and a read-only
+  achievement list is in the in-game menu ("In-game achievement list").
+- Remaining, outside the code: RetroAchievements has not approved this client's identifier, so
+  hardcore unlocks are recorded as softcore and the server's "Warning: Unknown Emulator" notice
+  appears in hardcore ("Hardcore unlocks"); the approval request must disclose both earlier
+  User-Agents ("User-Agent"). A hardcore unlock, and how the server records it, is not yet
+  verified on a device ("Hardcore unlocks").
+- The issue stays open until RetroAchievements approves the client.
 
 ### Hardcore unlocks: server side, not fixable in app code
 - REFERENCE (RAWeb `ac7bf9b84d98`, `master` on 2026-10-19):
