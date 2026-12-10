@@ -116,6 +116,9 @@ class CoreInterface
     }
 
     final static long MAX_7ZIP_FILE_SIZE = 100*1024*1024;
+    // Mirrors CART_ROM_MAX_SIZE in the core (memory.h); larger files are rejected
+    // before allocating the native copy.
+    private static final int MAX_ROM_SIZE = 0x10000000;
     private static final String TAG = "CoreInterface";
 
     // Core state callbacks - used by NativeImports
@@ -257,52 +260,100 @@ class CoreInterface
 
     boolean openRom(Context context, String romFileUri)
     {
-        boolean success = false;
-        byte[] romBuffer = null;
+        final Uri uri = Uri.parse(romFileUri);
 
-        try (ParcelFileDescriptor parcelFileDescriptor = context.getContentResolver().openFileDescriptor(Uri.parse(romFileUri), "r")){
-            InputStream is;
-            romBuffer = IOUtils.toByteArray(new FileInputStream(parcelFileDescriptor.getFileDescriptor()));
-            success = romBuffer.length > 0;
-        } catch (Exception|OutOfMemoryError e) {
+        try (ParcelFileDescriptor parcelFileDescriptor =
+                     context.getContentResolver().openFileDescriptor(uri, "r")) {
+            if (parcelFileDescriptor == null) {
+                return false;
+            }
+
+            // Stream the ROM straight into the native buffer the core copies from.
+            // Reading the whole file into a Java byte[] first (the old path) needs
+            // two to three times the ROM size in the app heap, which fails for ROMs
+            // above ~64 MiB on devices with a small heap (issue #56).
+            final long statSize = parcelFileDescriptor.getStatSize();
+            if (statSize > 0 && statSize <= Integer.MAX_VALUE) {
+                return openRomStream(new FileInputStream(parcelFileDescriptor.getFileDescriptor()),
+                        (int) statSize);
+            }
+
+            // Providers that report no size (pipe-backed documents) keep the
+            // buffered read; such sources cannot hold a large cartridge.
+            return openRom(context, context.getContentResolver().openInputStream(uri));
+        } catch (Exception | OutOfMemoryError e) {
             e.printStackTrace();
+            return false;
         }
-
-        if (success)
-        {
-            openRom(romBuffer);
-        }
-
-        return success;
     }
 
     boolean openRom(Context context, InputStream inputStream)
     {
-        boolean success = false;
-        byte[] romBuffer = null;
+        if (inputStream == null) {
+            return false;
+        }
 
         try {
-            romBuffer = IOUtils.toByteArray(inputStream);
-            success = romBuffer.length > 0;
-
-        } catch (IOException|OutOfMemoryError e) {
+            final byte[] romBuffer = IOUtils.toByteArray(inputStream);
+            return romBuffer.length > 0 && openRom(romBuffer);
+        } catch (IOException | OutOfMemoryError e) {
             e.printStackTrace();
+            return false;
         }
-        if (success)
-        {
-            openRom(romBuffer);
-        }
-
-        return success;
     }
 
-    void openRom(byte[] romBuffer)
+    /**
+     * Copies {@code romLength} bytes from the stream into one native allocation and
+     * opens it, so the ROM never occupies the Java heap. Only a small chunk buffer
+     * is allocated in Java.
+     */
+    private boolean openRomStream(InputStream inputStream, int romLength)
     {
-        int romLength = romBuffer.length;
+        if (romLength <= 0 || romLength > MAX_ROM_SIZE) {
+            Log.e(TAG, "ROM size " + romLength + " is outside the supported range");
+            return false;
+        }
 
-        Pointer parameter = new Memory(romLength);
-        parameter.write(0, romBuffer, 0, romBuffer.length);
-        mMupen64PlusLibrary.CoreDoCommand(CoreTypes.m64p_command.M64CMD_ROM_OPEN.ordinal(), romLength, parameter);
+        try {
+            final Pointer parameter = new Memory(romLength);
+            final byte[] chunk = new byte[1024 * 1024];
+            int total = 0;
+
+            while (total < romLength) {
+                final int read = inputStream.read(chunk, 0, Math.min(chunk.length, romLength - total));
+                if (read <= 0) {
+                    break;
+                }
+                parameter.write(total, chunk, 0, read);
+                total += read;
+            }
+
+            if (total != romLength) {
+                Log.e(TAG, "ROM read stopped after " + total + " of " + romLength + " bytes");
+                return false;
+            }
+
+            return mMupen64PlusLibrary.CoreDoCommand(
+                    CoreTypes.m64p_command.M64CMD_ROM_OPEN.ordinal(), romLength, parameter) == 0;
+        } catch (Exception | OutOfMemoryError e) {
+            e.printStackTrace();
+            return false;
+        }
+    }
+
+    boolean openRom(byte[] romBuffer)
+    {
+        final int romLength = romBuffer.length;
+
+        try {
+            final Pointer parameter = new Memory(romLength);
+            parameter.write(0, romBuffer, 0, romBuffer.length);
+            return mMupen64PlusLibrary.CoreDoCommand(
+                    CoreTypes.m64p_command.M64CMD_ROM_OPEN.ordinal(), romLength, parameter) == 0;
+        } catch (OutOfMemoryError e) {
+            e.printStackTrace();
+            return false;
+        }
     }
 
     private byte[] extractZip(Context context, String romFileName, String zipPathUri) {
@@ -405,14 +456,7 @@ class CoreInterface
             romBuffer = extractSevenZ(context, romName, zipPathUri);
         }
 
-        boolean success = romBuffer != null;
-
-        if (success)
-        {
-            openRom(romBuffer);
-        }
-
-        return success;
+        return romBuffer != null && openRom(romBuffer);
     }
 
     public void setGbRomPath(Context context, SparseArray<String> romUris)
