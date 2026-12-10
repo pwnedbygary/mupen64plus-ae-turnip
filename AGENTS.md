@@ -218,6 +218,14 @@ Agents must **never**:
 - **Context limits & stalls:** if a worker nears its context limit or stalls, interrupt it (`session.interrupt`) and start a fresh session with the task restated and an instruction to keep context lean. Worktree state persists across sessions.
 - **Branch & worktree discipline:** every agent that edits files works on its own `fix/...` or `feat/...` branch in its own worktree — never on `master` or another issue's branch. Requested updates to this `AGENTS.md` file get their own `docs/...` branch and commit, separate from issue branches — never mixed into a `fix/...`/`feat/...` branch.
 - **Independent review before every commit:** per `docs/DEVELOPMENT_PROCESS.md`, a separate Qwen4 agent performs a read-only review of the exact snapshot (base revision, intended paths, diff, and file hashes). The commit message records the verdict and the snapshot hashes. Stage explicit paths only; push non-force.
+- **Worker contract (avoid loops):**
+  - Hand each worker a bounded, verifiable task: exact files, line anchors and the exact patch or code snippet when the change is mechanical. Never ask a worker to explore the codebase.
+  - Tell the worker to open only the named files, read each at most once, make the edit before any further reading, and run the listed commands; if it cannot apply the edit, it must stop and report BLOCKED instead of re-reading.
+  - Give a hard budget and a stop rule, for example at most 15 tool calls, and stop and report if no file has been edited after the first 10.
+  - Split multi-file synthesis into one-file chunks; keep open-ended design in the orchestrator (or a stronger model) and use Qwen4 for bounded application, verification and review.
+  - Prefer a patch file or script the worker applies and verifies over open-ended editing.
+  - Watch the first turns: if the worker repeats "let me read/examine" without worktree changes, interrupt it and restart with a smaller, exact spec.
+  - Keep worker context small and restart in a fresh session when context pressure appears.
 
 ## 10. Issue-Fix Workflow
 
