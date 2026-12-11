@@ -117,6 +117,7 @@ typedef struct
    unsigned int forcealignmentofpidma;
    unsigned int countPerScanlineOverride;
    unsigned char writablecartrom; /* 0 - No, 1 - Yes boolean: allow game writes to cart ROM space to persist */
+   unsigned char rdram64; /* 0 - No, 1 - Yes boolean: use 64MB RDRAM size (opt-in, per ROM) */
    uint32_t set_flags;
 } romdatabase_entry;
 
@@ -138,6 +139,7 @@ typedef struct
 #define ROMDATABASE_ENTRY_FORCEALIGNMENTOFPIDMA BIT(14)
 #define ROMDATABASE_ENTRY_COUNTPERSCANLINEOVERRIDE BIT(15)
 #define ROMDATABASE_ENTRY_WRITABLECARTROM BIT(16)
+#define ROMDATABASE_ENTRY_RDRAM64        BIT(17)
 
 typedef struct _romdatabase_search
 {

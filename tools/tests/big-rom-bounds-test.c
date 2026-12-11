@@ -121,6 +121,7 @@ static uint8_t* g_buf;
  * through cart_rom->r4300->rdram. */
 static struct rdram g_rdram;
 static struct r4300_core g_r4300;
+uint32_t g_rdram_mask = 0xffffff;
 
 static void set_rdram_size(struct cart_rom* cr, size_t dram_size)
 {
@@ -228,6 +229,39 @@ static void test_memory_layout(void)
     last = (uint8_t*)mem_base_u32(compressed_base, last_cart_addr);
     CHECK(last == (uint8_t*)base + MB_CART_ROM + TEST_ROM_SIZE - 1);
     CHECK((size_t)(last - (uint8_t*)base) < (size_t)MB_RSP_MEM);
+
+    free(base);
+}
+
+/* The opt-in 63MB RDRAM mode reserves a full 64MB slot and maps the last
+ * usable word below the RDRAM register block into it. */
+static void test_rdram_64mb_layout(void)
+{
+    void* base;
+    void* compressed_base;
+    uint8_t* last;
+    uint32_t old_mask = g_rdram_mask;
+
+    CHECK((size_t)RDRAM_63MB_SIZE == (size_t)0x03F00000);
+    CHECK((size_t)RDRAM_64MB_SIZE == (size_t)0x04000000);
+    CHECK((size_t)MB_CART_ROM == (size_t)RDRAM_64MB_SIZE);
+    CHECK((size_t)(MB_RDRAM_DRAM + RDRAM_64MB_SIZE) == (size_t)MB_CART_ROM);
+
+    g_rdram_mask = 0x3ffffff;
+    CHECK(rdram_dram_address(0x03EFFFFF) == ((uint32_t)0x03EFFFFF & 0x3ffffff) >> 2);
+    g_rdram_mask = 0xffffff;
+    CHECK(rdram_dram_address(0x03EFFFFF) == ((uint32_t)0x03EFFFFF & 0xffffff) >> 2);
+    g_rdram_mask = old_mask;
+
+    base = malloc(MB_MAX_SIZE);
+    CHECK(base != NULL);
+    if (base == NULL)
+        return;
+
+    compressed_base = (void*)((uintptr_t)base | 1u);
+    last = (uint8_t*)mem_base_u32(compressed_base, MM_RDRAM_DRAM + 0x03EFFFFC);
+    CHECK(last == (uint8_t*)base + MB_RDRAM_DRAM + 0x03EFFFFC);
+    CHECK((size_t)(last - (uint8_t*)base) < (size_t)RDRAM_64MB_SIZE);
 
     free(base);
 }
@@ -393,6 +427,7 @@ int main(void)
     test_dma_last_word();
     test_cpu_below_64mb_boundary();
     test_memory_layout();
+    test_rdram_64mb_layout();
     check_canaries();
 
     free(g_buf);

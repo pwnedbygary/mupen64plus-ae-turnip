@@ -45,6 +45,10 @@ void savestates_set_job(savestates_job j, savestates_type t, const char *fn);
 void savestates_init(void);
 void savestates_deinit(void);
 
+struct rdram;
+
+int savestates_rdram_supported(const struct rdram* rdram);
+
 int savestates_load(void);
 int savestates_save(void);
 

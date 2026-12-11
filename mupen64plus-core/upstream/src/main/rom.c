@@ -212,6 +212,7 @@ m64p_error open_rom(const unsigned char* romimage, unsigned int size)
         ROM_SETTINGS.forcealignmentofpidma = entry->forcealignmentofpidma;
         ROM_SETTINGS.countPerScanlineOverride = entry->countPerScanlineOverride;
         ROM_SETTINGS.writablecartrom = entry->writablecartrom;
+        ROM_SETTINGS.rdram64 = entry->rdram64;
         ROM_PARAMS.cheats = entry->cheats;
     }
     else
@@ -231,6 +232,7 @@ m64p_error open_rom(const unsigned char* romimage, unsigned int size)
         ROM_SETTINGS.forcealignmentofpidma = DEFAULT_FORCE_ALIGNMENT_OF_PI_DMA;
         ROM_SETTINGS.countPerScanlineOverride = DEFAULT_COUNT_PER_SCANLINE_OVERRIDE;
         ROM_SETTINGS.writablecartrom = 0;
+        ROM_SETTINGS.rdram64 = 0;
         ROM_PARAMS.cheats = NULL;
 
         /* check if ROM has the Advanced Homebrew ROM Header (see https://n64brew.dev/wiki/ROM_Header) */
@@ -463,6 +465,12 @@ static size_t romdatabase_resolve_round(void)
             isset_bitmask(ref->set_flags, ROMDATABASE_ENTRY_WRITABLECARTROM)) {
             entry->entry.writablecartrom = ref->writablecartrom;
             entry->entry.set_flags |= ROMDATABASE_ENTRY_WRITABLECARTROM;
+        }
+
+        if (!isset_bitmask(entry->entry.set_flags, ROMDATABASE_ENTRY_RDRAM64) &&
+            isset_bitmask(ref->set_flags, ROMDATABASE_ENTRY_RDRAM64)) {
+            entry->entry.rdram64 = ref->rdram64;
+            entry->entry.set_flags |= ROMDATABASE_ENTRY_RDRAM64;
         }
 
         free(entry->entry.refmd5);
@@ -784,6 +792,11 @@ void romdatabase_open(void)
             {
                 search->entry.writablecartrom = (atoi(l.value) != 0) || (!strcasecmp(l.value, "yes")) || (!strcasecmp(l.value, "true"));
                 search->entry.set_flags |= ROMDATABASE_ENTRY_WRITABLECARTROM;
+            }
+            else if(!strcmp(l.name, "RDRAM64"))
+            {
+                search->entry.rdram64 = (atoi(l.value) != 0) || (!strcasecmp(l.value, "yes")) || (!strcasecmp(l.value, "true"));
+                search->entry.set_flags |= ROMDATABASE_ENTRY_RDRAM64;
             }
             else
             {

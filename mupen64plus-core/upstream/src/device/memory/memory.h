@@ -30,6 +30,8 @@
 enum { RDRAM_16MB_SIZE = 0x1000000 };
 enum { RDRAM_8MB_SIZE = 0x800000 };
 enum { RDRAM_4MB_SIZE = 0x400000 };
+enum { RDRAM_63MB_SIZE = 0x03F00000 };  /* opt-in: 63MB usable RDRAM (0x00000000-0x03EFFFFF); 0x03F00000-0x03FFFFFF stays RDRAM registers */
+enum { RDRAM_64MB_SIZE = 0x04000000 };  /* reserved address slot for the 63MB mode (usable + 1MB register block) */
 enum { CART_ROM_MAX_SIZE = 0x10000000 };
 enum { DD_ROM_MAX_SIZE = 0x400000 };
 

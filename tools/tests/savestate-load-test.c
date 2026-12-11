@@ -374,6 +374,22 @@ static void check_m64p_dd_masks(struct device *dev)
            before);
 }
 
+/* The M64P state format carries a fixed 8MB RDRAM payload, so saving or
+ * loading with the opt-in 63MB RDRAM must be refused. */
+static void test_rdram_64mb_refused(void)
+{
+    int before = g_failures;
+    struct rdram rdram;
+
+    memset(&rdram, 0, sizeof(rdram));
+    rdram.dram_size = RDRAM_63MB_SIZE;
+    CHECK(savestates_rdram_supported(&rdram) == 0);
+    rdram.dram_size = RDRAM_8MB_SIZE;
+    CHECK(savestates_rdram_supported(&rdram) == 1);
+
+    report("64MB RDRAM save states are refused", before);
+}
+
 int main(void)
 {
     const char *tmp = getenv("TMPDIR");
@@ -389,6 +405,7 @@ int main(void)
     snprintf(g_m64p_path, sizeof(g_m64p_path), "%s/state.st0", g_dir);
     atexit(remove_files);
     savestates_init();
+    test_rdram_64mb_refused();
 
     before = g_failures;
     CHECK(savestates_save_pj64_unc(dev, g_path) == 1);
