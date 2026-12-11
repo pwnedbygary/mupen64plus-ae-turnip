@@ -44,8 +44,13 @@ enum rdram_registers
     RDRAM_REGS_COUNT
 };
 
-/* IPL3 rdram initialization accepts up to 8 RDRAM modules */
-enum { RDRAM_MAX_MODULES_COUNT = 8 };
+/* IPL3 rdram initialization accepts up to 32 RDRAM modules */
+enum { RDRAM_MAX_MODULES_COUNT = 32 };
+
+/* Mask applied to RDRAM addresses before word indexing (see rdram_dram_address).
+ * Defaults to a 16MB wrap; init_rdram widens it to a 64MB wrap for the opt-in
+ * 63MB RDRAM mode. */
+extern uint32_t g_rdram_mask;
 
 struct rdram
 {
@@ -66,7 +71,7 @@ static osal_inline uint32_t rdram_reg(uint32_t address)
 
 static osal_inline uint32_t rdram_dram_address(uint32_t address)
 {
-    return (address & 0xffffff) >> 2;
+    return (address & g_rdram_mask) >> 2;
 }
 
 void init_rdram(struct rdram* rdram,

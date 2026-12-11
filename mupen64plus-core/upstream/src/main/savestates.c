@@ -58,6 +58,11 @@ enum { GB_CART_FINGERPRINT_OFFSET = 0x134 };
 
 enum { DD_DISK_ID_OFFSET = 0x43670 };
 
+/* Number of RDRAM module register sets serialized in the M64P state format.
+ * Kept at 8 for 1.8/1.9 format compatibility even though the emulated RDRAM
+ * model now supports up to 32 modules for the opt-in 64MB mode. */
+enum { SAVESTATE_RDRAM_MODULES_COUNT = 8 };
+
 static const char* savestate_magic = "M64+SAVE";
 static const int savestate_latest_version = 0x00010900;  /* 1.9 */
 static const unsigned char pj64_magic[4] = { 0xC8, 0xA6, 0xD8, 0x23 };
@@ -670,7 +675,7 @@ static int savestates_load_m64p(struct device* dev, char *filepath)
         dev->dp.do_on_unfreeze = GETDATA(curr, uint8_t);
 
         /* extra RDRAM register state */
-        for (i = 1; i < RDRAM_MAX_MODULES_COUNT; ++i) {
+        for (i = 1; i < SAVESTATE_RDRAM_MODULES_COUNT; ++i) {
             dev->rdram.regs[i][RDRAM_CONFIG_REG]       = ALIGNED_GETDATA(curr, uint32_t);
             dev->rdram.regs[i][RDRAM_DEVICE_ID_REG]    = ALIGNED_GETDATA(curr, uint32_t);
             dev->rdram.regs[i][RDRAM_DELAY_REG]        = ALIGNED_GETDATA(curr, uint32_t);
@@ -816,7 +821,7 @@ static int savestates_load_m64p(struct device* dev, char *filepath)
         dev->vi.count_per_scanline = GETDATA(curr, uint32_t);
 
         /* extra RDRAM register state */
-        for (i = 1; i < RDRAM_MAX_MODULES_COUNT; ++i) {
+        for (i = 1; i < SAVESTATE_RDRAM_MODULES_COUNT; ++i) {
             dev->rdram.regs[i][RDRAM_CONFIG_REG]       = GETDATA(curr, uint32_t);
             dev->rdram.regs[i][RDRAM_DEVICE_ID_REG]    = GETDATA(curr, uint32_t);
             dev->rdram.regs[i][RDRAM_DELAY_REG]        = GETDATA(curr, uint32_t);
@@ -1450,11 +1455,28 @@ static savestates_type savestates_detect_type(char *filepath)
     }
 }
 
+/* The M64P state format carries a fixed 8MB RDRAM payload, so states are
+ * refused when the opt-in 63MB RDRAM mode is active. */
+int savestates_rdram_supported(const struct rdram* rdram)
+{
+    return rdram->dram_size <= RDRAM_16MB_SIZE;
+}
+
 int savestates_load(void)
 {
     FILE *fPtr = NULL;
     char *filepath = NULL;
     int ret = 0;
+
+    /* The M64P savestate format carries a fixed 8MB RDRAM payload, so loading
+     * a state into a 63MB RDRAM ROM would silently drop the extra memory. */
+    if (!savestates_rdram_supported(&g_dev.rdram))
+    {
+        DebugMessage(M64MSG_ERROR, "Save states are not supported with 64MB RDRAM");
+        StateChanged(M64CORE_STATE_LOADCOMPLETE, 0);
+        savestates_clear_job();
+        return 0;
+    }
 
     if (fname == NULL) // For slots, autodetect the savestate type
     {
@@ -1918,7 +1940,7 @@ static int savestates_save_m64p(const struct device* dev, char *filepath)
 
     PUTDATA(curr, uint32_t, dev->vi.count_per_scanline);
 
-    for (i = 1; i < RDRAM_MAX_MODULES_COUNT; ++i) {
+    for (i = 1; i < SAVESTATE_RDRAM_MODULES_COUNT; ++i) {
         PUTDATA(curr, uint32_t, dev->rdram.regs[i][RDRAM_CONFIG_REG]);
         PUTDATA(curr, uint32_t, dev->rdram.regs[i][RDRAM_DEVICE_ID_REG]);
         PUTDATA(curr, uint32_t, dev->rdram.regs[i][RDRAM_DELAY_REG]);
@@ -2268,6 +2290,16 @@ int savestates_save(void)
     char *filepath;
     int ret = 0;
     const struct device* dev = &g_dev;
+
+    /* The M64P savestate format carries a fixed 8MB RDRAM payload, so saving
+     * a state from a 63MB RDRAM ROM would silently drop the extra memory. */
+    if (!savestates_rdram_supported(&g_dev.rdram))
+    {
+        DebugMessage(M64MSG_ERROR, "Save states are not supported with 64MB RDRAM");
+        StateChanged(M64CORE_STATE_SAVECOMPLETE, 0);
+        savestates_clear_job();
+        return 0;
+    }
 
     /* Can only save PJ64 savestates on VI / COMPARE interrupt.
        Otherwise try again in a little while. */

@@ -33,6 +33,10 @@
 #define RDRAM_BCAST_ADDRESS_MASK UINT32_C(0x00080000)
 #define RDRAM_MODE_CE_MASK UINT32_C(0x80000000)
 
+/* Mask applied to RDRAM addresses before word indexing; init_rdram sets this to
+ * a 64MB wrap when the opt-in 63MB RDRAM mode is active. */
+uint32_t g_rdram_mask = 0xffffff;
+
 /* XXX: deduce # of RDRAM modules from it's total size
  * Assume only 2Mo RDRAM modules.
  * Proper way of doing it would be to declare in init_rdram
@@ -143,14 +147,28 @@ void init_rdram(struct rdram* rdram,
     rdram->dram_size = dram_size;
     rdram->r4300 = r4300;
     rdram->corrupted_handler = 0;
+    g_rdram_mask = (dram_size > RDRAM_16MB_SIZE) ? 0x3ffffff : 0xffffff;
 }
 
 void poweron_rdram(struct rdram* rdram)
 {
     size_t module;
     size_t modules = get_modules_count(rdram);
+
+    if (modules > RDRAM_MAX_MODULES_COUNT) {
+        DebugMessage(M64MSG_ERROR, "RDRAM of %u bytes requires %u modules, exceeding the supported maximum of %u; clamping to %u",
+            (unsigned) rdram->dram_size, (unsigned) modules, (unsigned) RDRAM_MAX_MODULES_COUNT, (unsigned) RDRAM_MAX_MODULES_COUNT);
+        modules = RDRAM_MAX_MODULES_COUNT;
+    }
+
     memset(rdram->regs, 0, RDRAM_MAX_MODULES_COUNT*RDRAM_REGS_COUNT*sizeof(uint32_t));
-    memset(rdram->dram, 0, RDRAM_16MB_SIZE);
+
+    /* The dram buffer is a fixed-size slot; clear only what the configured size
+     * backs, and never beyond the slot. */
+    if (rdram->dram_size > RDRAM_16MB_SIZE)
+        memset(rdram->dram, 0, rdram->dram_size);
+    else
+        memset(rdram->dram, 0, RDRAM_16MB_SIZE);
 
     DebugMessage(M64MSG_INFO, "Initializing %u RDRAM modules for a total of %u MB",
         (uint32_t) modules, (uint32_t) rdram->dram_size / (1024*1024));

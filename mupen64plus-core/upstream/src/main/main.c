@@ -1613,7 +1613,26 @@ m64p_error main_run(void)
     //During netplay, player 1 is the source of truth for these settings
     netplay_sync_settings(&count_per_op, &count_per_op_denom_pot, &disable_extra_mem, &si_dma_duration, &emumode, &no_compiled_jump);
 
-    rdram_size = (disable_extra_mem == 0) ? RDRAM_8MB_SIZE : RDRAM_4MB_SIZE;
+    /* 64MB RDRAM is not supported in netplay: a differing RDRAM size on either
+     * side desyncs the emulation, so refuse to start instead. */
+    if (netplay_is_init() && ROM_SETTINGS.rdram64)
+    {
+        DebugMessage(M64MSG_ERROR, "64MB RDRAM is not supported in netplay");
+        return M64ERR_INVALID_STATE;
+    }
+
+    /* Opt-in 63MB RDRAM (issue #58): 63MB usable (0x00000000-0x03EFFFFF), with
+     * the 1MB block 0x03F00000-0x03FFFFFF left for the RDRAM registers. */
+    if (ROM_SETTINGS.rdram64)
+    {
+        rdram_size = RDRAM_63MB_SIZE;
+        /* The dynamic recompilers only map 8MB of RDRAM, so 63MB mode must run
+         * on an interpreter. */
+        emumode = EMUMODE_PURE_INTERPRETER;
+        DebugMessage(M64MSG_WARNING, "64MB RDRAM runs on the interpreter because the dynarec is unsupported");
+    }
+    else
+        rdram_size = (disable_extra_mem == 0) ? RDRAM_8MB_SIZE : RDRAM_4MB_SIZE;
 
     /* Writable-ROM persistence must be off during netplay: a player with an
      * existing .cart_ram would inject different cart ROM content than an
