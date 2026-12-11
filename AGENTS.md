@@ -227,6 +227,16 @@ Agents must **never**:
   - Watch the first turns: if the worker repeats "let me read/examine" without worktree changes, interrupt it and restart with a smaller, exact spec.
   - Keep worker context small and restart in a fresh session when context pressure appears.
 
+- **Worker safety rails:**
+  - Work only in the assigned directory or worktree; never the main checkout, the user's files, or another task's branch.
+  - Do not commit or push unless the task explicitly says so.
+  - No `sudo`, package installs, or system/service changes beyond the exact commands assigned.
+  - No destructive git (`reset --hard`, `clean`, `checkout --force`, branch deletion) unless explicitly assigned.
+  - Delete nothing outside your own `/tmp/opencode` directory.
+  - No adb/emulator actions except the assigned instance.
+  - No secrets, credentials or tokens; no unlisted downloads.
+  - If a step looks destructive, ambiguous or outside the listed commands, stop and report instead of improvising; every report lists the exact commands run and their output.
+
 ## 10. Issue-Fix Workflow
 
 For GitHub-issue-driven work:
