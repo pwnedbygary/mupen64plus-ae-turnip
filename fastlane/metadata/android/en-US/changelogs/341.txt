@@ -1,0 +1,4 @@
+* ROMs larger than 64 MB open again
+* In-game menu: D-pad and stick navigation restored
+* Homebrew: optional 64 MB RDRAM per ROM (interpreter only)
+* RetroAchievements: hardcore unlock status documented

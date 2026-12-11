@@ -14,17 +14,15 @@
 
 ---
 
-## What's New in v340
+## What's New in v341
 
-- **RetroAchievements** — achievements that read the game's memory unlock again; hardcore mode disables fast-forward, slow motion, frame advance, audio sync, loading save states, cheats and the emulator's built-in fixes for three games, and runs resumed games and netplay in casual mode; notices, challenges, progress and leaderboard attempts show during play; the in-game menu lists the game's achievements; unlocks made offline are sent after the next sign-in; and the password is deleted once a session token is saved. Going by RetroAchievements' server code, hardcore unlocks are still recorded as casual until RetroAchievements approves this app.
-- **Emulator core** — upstream mupen64plus-core's bug, safety and accuracy fixes, the remaining memory-safety gaps closed, the core built without fast math, and fixes for failed save-state writes, Controller Pak saves of players 2 to 4, Game Boy saves and damaged save states. Save states are now version 1.9; 1.8 states still load.
-- **Crash and hang fixes** — the crash at every game start on devices that use the 32-bit ARM or x86 libraries is fixed, and an exit through the in-game menu no longer holds its auto save back for most of a minute.
-- **Netplay** — online codes are made on the device from the router's public address, without a server, and netplay rooms get several fixes. Every player needs v340: netplay no longer works with earlier builds or with the official Mupen64Plus-AE app.
-- **Privacy** — a [privacy policy](PRIVACY.md) and a [licenses page](LICENSES.md), linked from the About menu; cover art over HTTPS from the maintainer's repository; no e-mail address, IP addresses or device names in the log; four fewer permissions.
-- **Native libraries built from source** — libpng 1.6.59, SDL_net 2.4.0, miniupnpc 2.3.3, libnatpmp, SoundTouch 2.4.1 and FreeType 2.15.0 are now built in this repository; GLideN64's on-screen text and time-stretched audio may differ slightly.
-- **Update check fixed** — version code **340**, with version name **3.0.340** plus the build commit hash. V339 carried version code 338, so it kept offering itself as an update.
+- **Large ROMs** — ROMs larger than 64 MB open again. The file is streamed into native memory instead of copied through the Java heap, so the "Failed to open ROM file for reading" failure is gone; 65 MiB and 96 MiB files were checked on an emulator.
+- **In-game menu with a controller** — the drawer takes D-pad and analog stick focus again when it opens and after the game resumes, so physical controllers on landscape consoles can navigate it.
+- **64 MB RDRAM for homebrew, per ROM** — add `RDRAM64=True` to a game's `mupen64plus.ini` entry for 63 MB of usable RDRAM. It runs on the pure interpreter only; save states, netplay and RSP/plugin buffers above 16 MB are not supported in that mode, and it is off by default.
+- **RetroAchievements** — no behavior change since v340; the status notes record that hardcore unlock recording waits on RetroAchievements' approval, and correct the speed-lock note (only exactly 100% is allowed, so slow motion is refused too).
+- **Update check** — version code **341**, with version name **3.0.341** plus the build commit hash, so v340 installs are offered v341.
 
-[Download v340](https://github.com/pwnedbygary/mupen64plus-ae-turnip/releases/tag/v340) · [Full release notes](docs/RELEASE_V340.md) · [v338 release notes](docs/RELEASE_V338.md)
+[Download v341](https://github.com/pwnedbygary/mupen64plus-ae-turnip/releases/tag/v341) · [Full release notes](docs/RELEASE_V341.md) · [v340 release notes](docs/RELEASE_V340.md)
 
 ## Screenshots
 
@@ -51,7 +49,7 @@
 
 This configuration applies to the English translation; it is not a claim of compatibility with every cartridge, disk, or IPL combination.
 
-**Installation and saves:** the signed release keeps the existing release package and signing identity, so it can update the earlier signed release without uninstalling. It does not replace the separate `.debug` beta or automatically transfer its private saves. Keep backups: full-restart persistence, custom-track saves, and writable-cart persistence have not been re-tested on the current binary. The device checks made for v340, on debug builds, are listed under "Device verification" in its [release notes](docs/RELEASE_V340.md#device-verification); those checks do not cover the N64DD and Expansion Kit save paths.
+**Installation and saves:** the signed release keeps the existing release package and signing identity, so it can update the earlier signed release without uninstalling. It does not replace the separate `.debug` beta or automatically transfer its private saves. Keep backups: full-restart persistence, custom-track saves, and writable-cart persistence have not been re-tested on the current binary. The checks made for v341, on debug builds and an emulator, are listed under "Verification" in its [release notes](docs/RELEASE_V341.md#verification); they do not cover the N64DD and Expansion Kit save paths.
 On a Retroid Pocket 6, a debug build of v340 ran a game with GLideN64, Rice and Glide64mk2, saved a screenshot, played sound in every audio mode tried and made a netplay code through NAT-PMP; netplay between two devices, a router's UPnP path and hi-res texture packs were not checked.
 
 ### How the EK Cart Hack saves with WritableROM
@@ -126,7 +124,7 @@ The custom driver applies to the **Parallel** plugin (the Vulkan renderer). If t
 
 | Build Type | Link |
 | :--- | :--- |
-| **Latest Signed Release — v340** | [Download v340](https://github.com/pwnedbygary/mupen64plus-ae-turnip/releases/tag/v340) |
+| **Latest Signed Release — v341** | [Download v341](https://github.com/pwnedbygary/mupen64plus-ae-turnip/releases/tag/v341) |
 | **Nightly CI Builds** | [![Build Status][Build]][Actions] |
 
 [Actions]: https://github.com/pwnedbygary/mupen64plus-ae-turnip/actions/workflows/build.yml
