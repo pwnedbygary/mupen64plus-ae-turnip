@@ -14,13 +14,14 @@
 
 ---
 
-## What's New in v342
+## What's New in v343
 
-- **Game launch fixed** — v341 could close the app as soon as a game started on **GLideN64**, **Parallel** and **Angrylion-Plus**. The core told those plugins the RDRAM size was 0 because the value was read before the memory devices were initialized. It now reports the real 4/8 MB, and the full 64 MB slot in `RDRAM64` mode.
-- **No other behavior change** — the large-ROM support, controller navigation and RetroAchievements status work from v341 is unchanged.
-- **Update check** — version code **342**, with version name **3.0.342** plus the build commit hash, so v341 installs are offered v342.
+- **Updated video plugins** — GLideN64 is now the October 2026 upstream (was June 2022), Angrylion-Plus the January 2025 upstream (was January 2021), and Rice the December 2026 upstream (was November 2019). The fork's build patches are kept: FreeType and libpng build from source, and zstd 1.5.7 is vendored for GLideN64's new texture-cache compression.
+- **Parallel is unchanged** — its wrapper already carried the final upstream commit, and the custom scanout-fence and pipeline-cache patches are intact. On Adreno, Parallel needs a custom Turnip driver; the system driver freezes at the boot logo (pre-existing, not caused by this release).
+- **Glide64mk2** is already at its last upstream commit; **gln64** has no upstream.
+- **Update check** — version code **343**, with version name **3.0.343** plus the build commit hash, so v342 installs are offered v343.
 
-[Download v342](https://github.com/pwnedbygary/mupen64plus-ae-turnip/releases/tag/v342) · [Full release notes](docs/RELEASE_V342.md) · [v341 release notes](docs/RELEASE_V341.md)
+[Download v343](https://github.com/pwnedbygary/mupen64plus-ae-turnip/releases/tag/v343) · [Full release notes](docs/RELEASE_V343.md) · [v342 release notes](docs/RELEASE_V342.md)
 
 ## Screenshots
 
@@ -47,7 +48,7 @@
 
 This configuration applies to the English translation; it is not a claim of compatibility with every cartridge, disk, or IPL combination.
 
-**Installation and saves:** the signed release keeps the existing release package and signing identity, so it can update the earlier signed release without uninstalling. It does not replace the separate `.debug` beta or automatically transfer its private saves. Keep backups: full-restart persistence, custom-track saves, and writable-cart persistence have not been re-tested on the current binary. The checks made for v342, on debug builds, an emulator and one physical phone, are listed under "Verification" in its [release notes](docs/RELEASE_V342.md#verification); they do not cover the N64DD and Expansion Kit save paths.
+**Installation and saves:** the signed release keeps the existing release package and signing identity, so it can update the earlier signed release without uninstalling. It does not replace the separate `.debug` beta or automatically transfer its private saves. Keep backups: full-restart persistence, custom-track saves, and writable-cart persistence have not been re-tested on the current binary. The checks made for v343, on debug builds, an emulator and one physical handheld, are listed under "Verification" in its [release notes](docs/RELEASE_V343.md#verification); they do not cover the N64DD and Expansion Kit save paths.
 On a Retroid Pocket 6, a debug build of v340 ran a game with GLideN64, Rice and Glide64mk2, saved a screenshot, played sound in every audio mode tried and made a netplay code through NAT-PMP; netplay between two devices, a router's UPnP path and hi-res texture packs were not checked.
 
 ### How the EK Cart Hack saves with WritableROM
@@ -122,7 +123,7 @@ The custom driver applies to the **Parallel** plugin (the Vulkan renderer). If t
 
 | Build Type | Link |
 | :--- | :--- |
-| **Latest Signed Release — v342** | [Download v342](https://github.com/pwnedbygary/mupen64plus-ae-turnip/releases/tag/v342) |
+| **Latest Signed Release — v343** | [Download v343](https://github.com/pwnedbygary/mupen64plus-ae-turnip/releases/tag/v343) |
 | **Nightly CI Builds** | [![Build Status][Build]][Actions] |
 
 [Actions]: https://github.com/pwnedbygary/mupen64plus-ae-turnip/actions/workflows/build.yml

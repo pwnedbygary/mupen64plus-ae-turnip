@@ -43,7 +43,7 @@ next release and the test builds are made. V339 differs from it in these ways:
 
 - It identifies itself to RetroAchievements as `Mupen64PlusAE/3.0 (Android)`. The current
   code sends `Mupen64Turnip/`, the app version and the Android version, for example
-  `Mupen64Turnip/3.0.342 (Android 13)`.
+  `Mupen64Turnip/3.0.343 (Android 13)`.
 - It keeps your RetroAchievements password on the device after you sign in, and sends the
   password to sign in at the start of each game. The current code signs in with the session
   token first, and deletes the password when a sign-in returns a session token.

@@ -1,0 +1,3 @@
+* GLideN64 updated to the October 2026 upstream
+* Angrylion-Plus and Rice updated to their latest upstreams
+* Parallel unchanged; on Adreno it needs a custom Turnip driver
