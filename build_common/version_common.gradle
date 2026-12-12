@@ -8,8 +8,8 @@ android {
     defaultConfig {
         minSdkVersion 23
         targetSdkVersion 34
-        versionCode = 341
-        versionName = "3.0.341 " + gitCommitHash()
+        versionCode = 342
+        versionName = "3.0.342 " + gitCommitHash()
     }
 }
 

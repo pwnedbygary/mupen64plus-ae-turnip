@@ -1,0 +1,3 @@
+* Fix the v341 crash when a game starts on GLideN64, Parallel or Angrylion
+* Report the correct RDRAM size to video plugins again
+* 64 MB RDRAM mode now reports the full 64 MB slot

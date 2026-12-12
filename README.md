@@ -14,15 +14,13 @@
 
 ---
 
-## What's New in v341
+## What's New in v342
 
-- **Large ROMs** — ROMs larger than 64 MB open again. The file is streamed into native memory instead of copied through the Java heap, so the "Failed to open ROM file for reading" failure is gone; 65 MiB and 96 MiB files were checked on an emulator.
-- **In-game menu with a controller** — the drawer takes D-pad and analog stick focus again when it opens and after the game resumes, so physical controllers on landscape consoles can navigate it.
-- **64 MB RDRAM for homebrew, per ROM** — add `RDRAM64=True` to a game's `mupen64plus.ini` entry for 63 MB of usable RDRAM. It runs on the pure interpreter only; save states, netplay and RSP/plugin buffers above 16 MB are not supported in that mode, and it is off by default.
-- **RetroAchievements** — no behavior change since v340; the status notes record that hardcore unlock recording waits on RetroAchievements' approval, and correct the speed-lock note (only exactly 100% is allowed, so slow motion is refused too).
-- **Update check** — version code **341**, with version name **3.0.341** plus the build commit hash, so v340 installs are offered v341.
+- **Game launch fixed** — v341 could close the app as soon as a game started on **GLideN64**, **Parallel** and **Angrylion-Plus**. The core told those plugins the RDRAM size was 0 because the value was read before the memory devices were initialized. It now reports the real 4/8 MB, and the full 64 MB slot in `RDRAM64` mode.
+- **No other behavior change** — the large-ROM support, controller navigation and RetroAchievements status work from v341 is unchanged.
+- **Update check** — version code **342**, with version name **3.0.342** plus the build commit hash, so v341 installs are offered v342.
 
-[Download v341](https://github.com/pwnedbygary/mupen64plus-ae-turnip/releases/tag/v341) · [Full release notes](docs/RELEASE_V341.md) · [v340 release notes](docs/RELEASE_V340.md)
+[Download v342](https://github.com/pwnedbygary/mupen64plus-ae-turnip/releases/tag/v342) · [Full release notes](docs/RELEASE_V342.md) · [v341 release notes](docs/RELEASE_V341.md)
 
 ## Screenshots
 
@@ -49,7 +47,7 @@
 
 This configuration applies to the English translation; it is not a claim of compatibility with every cartridge, disk, or IPL combination.
 
-**Installation and saves:** the signed release keeps the existing release package and signing identity, so it can update the earlier signed release without uninstalling. It does not replace the separate `.debug` beta or automatically transfer its private saves. Keep backups: full-restart persistence, custom-track saves, and writable-cart persistence have not been re-tested on the current binary. The checks made for v341, on debug builds and an emulator, are listed under "Verification" in its [release notes](docs/RELEASE_V341.md#verification); they do not cover the N64DD and Expansion Kit save paths.
+**Installation and saves:** the signed release keeps the existing release package and signing identity, so it can update the earlier signed release without uninstalling. It does not replace the separate `.debug` beta or automatically transfer its private saves. Keep backups: full-restart persistence, custom-track saves, and writable-cart persistence have not been re-tested on the current binary. The checks made for v342, on debug builds, an emulator and one physical phone, are listed under "Verification" in its [release notes](docs/RELEASE_V342.md#verification); they do not cover the N64DD and Expansion Kit save paths.
 On a Retroid Pocket 6, a debug build of v340 ran a game with GLideN64, Rice and Glide64mk2, saved a screenshot, played sound in every audio mode tried and made a netplay code through NAT-PMP; netplay between two devices, a router's UPnP path and hi-res texture packs were not checked.
 
 ### How the EK Cart Hack saves with WritableROM
@@ -124,7 +122,7 @@ The custom driver applies to the **Parallel** plugin (the Vulkan renderer). If t
 
 | Build Type | Link |
 | :--- | :--- |
-| **Latest Signed Release — v341** | [Download v341](https://github.com/pwnedbygary/mupen64plus-ae-turnip/releases/tag/v341) |
+| **Latest Signed Release — v342** | [Download v342](https://github.com/pwnedbygary/mupen64plus-ae-turnip/releases/tag/v342) |
 | **Nightly CI Builds** | [![Build Status][Build]][Actions] |
 
 [Actions]: https://github.com/pwnedbygary/mupen64plus-ae-turnip/actions/workflows/build.yml
