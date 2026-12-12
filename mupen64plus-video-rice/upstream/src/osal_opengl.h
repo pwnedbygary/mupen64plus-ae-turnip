@@ -44,6 +44,11 @@
 // SDL_opengles2.h define GL_APIENTRYP instead of APIENTRYP
 #define APIENTRYP GL_APIENTRYP
 
+// GLES has no stdcall-style calling convention; OGLExtensions.cpp uses APIENTRY.
+#ifndef APIENTRY
+#define APIENTRY
+#endif
+
 // Constant substitutions
 #define GL_CLAMP                GL_CLAMP_TO_EDGE
 #define GL_MIRRORED_REPEAT_ARB  GL_MIRRORED_REPEAT

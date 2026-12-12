@@ -25,6 +25,7 @@ LOCAL_SRC_FILES :=                      \
     $(SRCDIR)/FrameBuffer.cpp           \
     $(SRCDIR)/GraphicsContext.cpp       \
     $(SRCDIR)/OGLCombiner.cpp           \
+    $(SRCDIR)/OGLExtensions.cpp         \
     $(SRCDIR)/OGLGraphicsContext.cpp    \
     $(SRCDIR)/OGLRender.cpp             \
     $(SRCDIR)/OGLRenderExt.cpp          \

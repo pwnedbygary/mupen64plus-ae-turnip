@@ -2,7 +2,7 @@
 
 **Mupen64Plus-AE Turnip** (shown on your device as "M64P Turnip")
 
-Last updated: 28 October 2026
+Last updated: 12 December 2026
 
 This page lists the third-party software, data and art found in the app, with their licenses
 and where their texts are. The section [Full license notices](#full-license-notices) gives, in
@@ -66,6 +66,7 @@ table lists each component in them. The full text of each notice in the last col
 | xxHash (0.8.3 in the core, 0.8.0 in GLideN64 and Glide64mk2) | `libmupen64plus-core.so`, `libmupen64plus-video-GLideN64.so`, `libmupen64plus-video-glide64mk2*.so` (ARM only) | `BSD-2-Clause` | <https://github.com/Cyan4973/xxHash> | Headers of `mupen64plus-core/upstream/subprojects/xxhash/xxhash.h`, `mupen64plus-video-gliden64/upstream/src/xxHash/xxhash.h`, `mupen64plus-video-glide64mk2/upstream/src/Neon/xxhash.h` |
 | CIC-NUS-6105 code by X-Scale | `libmupen64plus-core.so` | `BSD-2-Clause` | Not recorded | Header of `mupen64plus-core/upstream/src/device/pif/n64_cic_nus_6105.c` |
 | libpng 1.6.59, built from source as a static library (GLideN64 uses the copy in `libfreetype.so`) | `libmupen64plus-core.so`, `libmupen64plus-video-rice.so`, `libfreetype.so` | `libpng-2.0` | <https://github.com/pnggroup/libpng>, tag `v1.6.59` | `ndkLibs/png/LICENSE` |
+| zstd 1.5.7, built from source as a static library for GLideN64's texture cache | `libmupen64plus-video-GLideN64.so` | `BSD-3-Clause` (zstd is dual-licensed BSD-3-Clause or GPL-2.0) | <https://github.com/facebook/zstd>, tag `v1.5.7` | `ndkLibs/zstd/LICENSE` |
 | SDL_net 2.4.0, built from source; a header of this app's build, `ndkLibs/config/SDL_net/SDL_net_libc.h`, maps six SDL functions to the C library | `libSDL2_net.so` | `Zlib` | <https://github.com/libsdl-org/SDL_net>, tag `release-2.4.0` | `ndkLibs/SDL_net/LICENSE.txt`; header of `ndkLibs/SDL_net/include/SDL_net.h` |
 | libadrenotools | `libae-bridge.so`; hook libraries `libfile_redirect_hook.so`, `libgsl_alloc_hook.so`, `libhook_impl.so`, `libmain_hook.so` | `BSD-2-Clause` | <https://github.com/bylaws/libadrenotools> | `adrenotools/LICENSE` |
 | liblinkernsbypass | `libae-bridge.so`, `libhook_impl.so` | `BSD-2-Clause` | <https://github.com/bylaws/liblinkernsbypass> | `adrenotools/lib/linkernsbypass/LICENSE` |
@@ -91,7 +92,7 @@ table lists each component in them. The full text of each notice in the last col
 | parallel-rsp | `libmupen64plus-rsp-parallel.so` | `MIT OR LGPL-3.0-only` | <https://github.com/Themaister/parallel-rsp>; fork <https://github.com/mupen64plus-ae/parallel-rsp> at commit `a6566dad` | `mupen64plus-rsp-parallel/upstream/LICENSE`, `LICENSE.MIT`, `LICENSE.LESSER` |
 | GNU Lightning 2.1.3, linked statically | `libmupen64plus-rsp-parallel.so` | `LGPL-3.0-or-later` | <https://www.gnu.org/software/lightning/>, commit `b0b8eb5e` | `mupen64plus-rsp-parallel/upstream/lightning/COPYING.LESSER` |
 | Code from CEN64 | `libmupen64plus-rsp-parallel.so` | `BSD-3-Clause` | <https://github.com/n64dev/cen64> | Not in this repository; reproduced below from CEN64 at commit `8b89df2f` |
-| GLideN64 | `libmupen64plus-video-GLideN64.so` | `GPL-2.0-only` | <https://github.com/gonetz/GLideN64> | `mupen64plus-video-gliden64/upstream/LICENSE` |
+| GLideN64 | `libmupen64plus-video-GLideN64.so` | `GPL-2.0-only` | <https://github.com/gonetz/GLideN64> at commit `a04081ad` | `mupen64plus-video-gliden64/upstream/LICENSE` |
 | GLideNHQ (from GlideHQ by Hiroshi Morii) | `libmupen64plus-video-GLideN64.so` | `GPL-2.0-or-later` | Not recorded | `mupen64plus-video-gliden64/upstream/licenses/GlideHQ/gpl-2.0.txt` |
 | xBRZ, by Zenju | `libmupen64plus-video-GLideN64.so` | `GPL-3.0`, with an exception for linking with MAME | <https://sourceforge.net/projects/xbrz/> | Header of `mupen64plus-video-gliden64/upstream/src/GLideNHQ/TextureFilters_xbrz.cpp` |
 | `GraphicBuffer.cpp`, from the Imagine engine | `libmupen64plus-video-GLideN64.so` | `GPL-3.0-or-later` | <https://github.com/Rakashazi/emu-ex-plus-alpha> | Header of `mupen64plus-video-gliden64/upstream/src/Graphics/OpenGLContext/GraphicBuffer/PrivateApi/GraphicBuffer.cpp` |
@@ -100,9 +101,9 @@ table lists each component in them. The full text of each notice in the last col
 | Glow, Nutty Software (a license file is present; whether its code is built is unknown) | `libmupen64plus-video-GLideN64.so` | MIT-style license with an attribution clause (no SPDX id) | Not recorded | `mupen64plus-video-gliden64/upstream/licenses/Glow/LICENSE` |
 | gles2n64, ported by yongzh | `libmupen64plus-video-gln64.so`; parts in `libmupen64plus-video-GLideN64.so` | `LGPL-3.0` (the files do not say "or later"); three files in gln64 are `GPL-2.0-or-later` | <https://code.google.com/archive/p/gles2n64/> | `mupen64plus-video-gln64/src/COPYING`; `mupen64plus-video-gliden64/upstream/licenses/gles2n64/LICENSE` |
 | Glide64mk2 | `libmupen64plus-video-glide64mk2.so`, `libmupen64plus-video-glide64mk2-egl.so` | `GPL-2.0-or-later` | <https://github.com/mupen64plus/mupen64plus-video-glide64mk2>; fork <https://github.com/mupen64plus-ae/mupen64plus-video-glide64mk2> at commit `e54bfef0` | `mupen64plus-video-glide64mk2/upstream/LICENSES` |
-| Rice Video | `libmupen64plus-video-rice.so` | `GPL-2.0-or-later` | <https://github.com/mupen64plus/mupen64plus-video-rice> at commit `677257a3` | `mupen64plus-video-rice/upstream/LICENSES` |
+| Rice Video | `libmupen64plus-video-rice.so` | `GPL-2.0-or-later` | <https://github.com/mupen64plus/mupen64plus-video-rice> at commit `d59b63b2` | `mupen64plus-video-rice/upstream/LICENSES` |
 | BMG image code, by M. Scott Heiman | `libmupen64plus-video-rice.so` | Own permissive license (no SPDX id) | Not recorded | Headers of `BMGImage.c`, `BMGUtils.c`, `bmp.c` and `pngrw.c` in `mupen64plus-video-rice/upstream/src/liblinux/` |
-| angrylion-rdp-plus | `libmupen64plus-video-angrylion-plus.so` | MAME license, non-commercial (no SPDX id). Not open source. | <https://github.com/ata4/angrylion-rdp-plus> at commit `3744ec76` | `mupen64plus-video-angrylion-plus/upstream/MAME License.txt`, `mupen64plus-video-angrylion-plus/upstream/CREDITS.txt` |
+| angrylion-rdp-plus | `libmupen64plus-video-angrylion-plus.so` | MAME license, non-commercial (no SPDX id). Not open source. | <https://github.com/ata4/angrylion-rdp-plus> at commit `9c8b9ed3` | `mupen64plus-video-angrylion-plus/upstream/MAME License.txt`, `mupen64plus-video-angrylion-plus/upstream/CREDITS.txt` |
 | Mupen64Plus plugin code (`gfx_m64p.c`) | `libmupen64plus-video-angrylion-plus.so`, `libmupen64plus-video-parallel.so` | `GPL-2.0-or-later` | Not recorded | Headers of `mupen64plus-video-angrylion-plus/upstream/src/plugin/mupen64plus/gfx_m64p.c` and `mupen64plus-video-parallel/upstream/gfx_m64p.c` |
 | paraLLEl-RDP | `libmupen64plus-video-parallel.so` | `MIT` | <https://github.com/Themaister/parallel-rdp>; fork <https://github.com/mupen64plus-ae/parallel-rdp-standalone> at commit `20e39fd1` | `mupen64plus-video-parallel/upstream/LICENSE`; header of `mupen64plus-video-parallel/upstream/parallel-rdp/rdp_dump_write.cpp` |
 | Granite Vulkan back end, by Hans-Kristian Arntzen | `libmupen64plus-video-parallel.so` | `MIT` | <https://github.com/Themaister/Granite> | Headers of the compiled files in `mupen64plus-video-parallel/upstream/vulkan/` and `util/` |
@@ -623,6 +624,39 @@ Mesa's `gl.h` header, used by EGLLoader in `libae-bridge.so` and `libmupen64plus
 
 <!-- notice: libpng-1-6-59 -->
 libpng 1.6.59, a static library inside `libmupen64plus-core.so`, `libmupen64plus-video-rice.so` and `libfreetype.so`. Source: `libpng-1.6.59/LICENSE` in <https://download.sourceforge.net/libpng/libpng-1.6.59.tar.xz> (archive SHA-256 `d80dd2a38a37f803cb9b6ac7b14bd6e74ddc3b654780a8380bdf93523fdb4389`), lines 1-134; the same file is `ndkLibs/png/LICENSE` in this repository.
+
+zstd 1.5.7, a static library inside `libmupen64plus-video-GLideN64.so` for its texture cache. Source: `v1.5.7/LICENSE` in <https://github.com/facebook/zstd> (tag `v1.5.7`), lines 1-30; the same file is `ndkLibs/zstd/LICENSE` in this repository.
+
+BSD License
+
+For Zstandard software
+
+Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+ * Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+ * Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+ * Neither the name Facebook, nor Meta, nor the names of its contributors may
+   be used to endorse or promote products derived from this software without
+   specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```text
 COPYRIGHT NOTICE, DISCLAIMER, and LICENSE
 =========================================

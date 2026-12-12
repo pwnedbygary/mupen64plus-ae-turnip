@@ -5,10 +5,14 @@ option(PANDORA "Set to ON if targeting an OpenPandora" ${PANDORA})
 option(ODROID "Set to ON if targeting an Odroid" ${ODROID})
 option(MUPENPLUSAPI "Set to ON for Mupen64Plus plugin" ${MUPENPLUSAPI})
 option(MUPENPLUSAPI_GLIDENUI "Set to ON for GLideNUI for Mupen64Plus" ${MUPENPLUSAPI_GLIDENUI})
+option(GLIDENUI_QT6 "Set to ON to use Qt6 for GLideNUI" ${GLIDENUI_QT6})
 option(MESA "Set to ON to disable Raspberry Pi autodetection" ${MESA})
 option(VERO4K "Set to ON if targeting a Vero4k" ${VERO4K})
 option(ANDROID "Set to ON if targeting an Android device" ${ANDROID})
 option(GL_PROFILE "Set to ON to turn on GL profiling" ${GL_PROFILE})
+option(DEBUG_DUMP "Set to ON to enable debug dump" ${DEBUG_DUMP})
+option(NO_OSD "Set to ON to disable OSD text drawing" ${NO_OSD})
+option(USE_IPO "Enables IPO/LTO when supported" ON)
 
 # run script to generate Revision.h
 set(PATH_REVISION "${CMAKE_CURRENT_BINARY_DIR}/inc/Revision.h")
@@ -57,7 +61,6 @@ set(GLideN64_SOURCES
   gSP.cpp
   Log.cpp
   N64.cpp
-  NoiseTexture.cpp
   PaletteTexture.cpp
   Performance.cpp
   PostProcessor.cpp
@@ -119,8 +122,10 @@ set(GLideN64_SOURCES
   uCodes/F3DBETA.cpp
   uCodes/F3DDKR.cpp
   uCodes/F3DEX.cpp
+  uCodes/F3DEX095.cpp
   uCodes/F3DAM.cpp
   uCodes/F3DEX2.cpp
+  uCodes/F3DEX3.cpp
   uCodes/F3DEX2ACCLAIM.cpp
   uCodes/F3DEX2CBFD.cpp
   uCodes/F3DZEX2.cpp
@@ -162,10 +167,17 @@ if(MUPENPLUSAPI_GLIDENUI OR NOT MUPENPLUSAPI)
   set(CMAKE_AUTORCC ON)
   set(CMAKE_AUTOUIC ON)
 
-  find_package(Qt5 COMPONENTS Core Widgets Gui REQUIRED)
-  set(GLIDENUI_LIBRARIES
-      Qt5::Widgets Qt5::Core Qt5::Gui
-  )
+  if (GLIDENUI_QT6)
+    find_package(Qt6 COMPONENTS Core Widgets Gui REQUIRED)
+    set(GLIDENUI_LIBRARIES
+        Qt6::Widgets Qt6::Core Qt6::Gui
+    )
+  else(GLIDENUI_QT6)
+    find_package(Qt5 COMPONENTS Core Widgets Gui REQUIRED)
+    set(GLIDENUI_LIBRARIES
+        Qt5::Widgets Qt5::Core Qt5::Gui
+    )
+  endif(GLIDENUI_QT6)
   if (MUPENPLUSAPI)
     list(APPEND GLideNUI_SOURCES
       GLideNUI/fullscreenresolutions_mupen64plus.cpp
@@ -183,9 +195,10 @@ if( NOT CMAKE_BUILD_TYPE)
         set( CMAKE_BUILD_TYPE Release)
 endif( NOT CMAKE_BUILD_TYPE)
 
-if(CMAKE_BUILD_TYPE STREQUAL "Release" OR CMAKE_BUILD_TYPE STREQUAL "MinSizeRel")
+if(CMAKE_BUILD_TYPE STREQUAL "Release" OR CMAKE_BUILD_TYPE STREQUAL "MinSizeRel" OR
+   CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
         set(GLIDEN64_BUILD_TYPE Release)
-elseif(CMAKE_BUILD_TYPE STREQUAL "Debug" OR CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
+elseif(CMAKE_BUILD_TYPE STREQUAL "Debug")
         set(GLIDEN64_BUILD_TYPE Debug)
 endif()
 
@@ -195,6 +208,12 @@ if( GLIDEN64_BUILD_TYPE STREQUAL "Debug")
 		-DGL_DEBUG
 	)
 endif( GLIDEN64_BUILD_TYPE STREQUAL "Debug")
+
+if (DEBUG_DUMP)
+  add_definitions(
+    -DDEBUG_DUMP
+  )
+endif(DEBUG_DUMP)
 
 #check if we're running on Raspberry Pi
 if(EXISTS "${CMAKE_FIND_ROOT_PATH}/opt/vc/include/bcm_host.h" AND NOT MESA)
@@ -385,27 +404,36 @@ if(ANDROID)
            log )
 endif(ANDROID)
 
-if(ANDROID)
-  set( FREETYPE_INCLUDE_DIRS "${ANDROID_LIB_PATH}/freetype/include" )
-elseif(UNIX OR BCMHOST)
-  set( FREETYPE_INCLUDE_DIRS "/usr/include/freetype2/" )
-else(UNIX OR BCMHOST)
-  set( ENV{FREETYPE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../../freetype )
-endif(ANDROID)
+if(NOT NO_OSD)
+  if(ANDROID)
+    set( FREETYPE_INCLUDE_DIRS "${ANDROID_LIB_PATH}/freetype/include" )
+  elseif(UNIX OR BCMHOST)
+    set( FREETYPE_INCLUDE_DIRS "/usr/include/freetype2/" )
+  else(UNIX OR BCMHOST)
+    set( ENV{FREETYPE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../../freetype )
+  endif(ANDROID)
 
-if(ANDROID)
-    include(${CMAKE_CURRENT_SOURCE_DIR}/../../freetype-png.cmake)
-    set(FREETYPE_LIBRARIES freetype)
-else(ANDROID)
-    FIND_PACKAGE( Freetype REQUIRED )
-    # presume a qt build linked to freetype
-    # will be used with mingw
-    if (NOT MUPENPLUSAPI AND MINGW)
-      set(FREETYPE_LIBRARIES "")
-    endif()
-endif(ANDROID)
+  if(ANDROID)
+      include(${CMAKE_CURRENT_SOURCE_DIR}/../../freetype-png.cmake)
+      set(FREETYPE_LIBRARIES freetype)
+  else(ANDROID)
+      FIND_PACKAGE( Freetype REQUIRED )
+      # presume a qt build linked to freetype
+      # will be used with mingw
+      if (NOT MUPENPLUSAPI AND MINGW)
+        set(FREETYPE_LIBRARIES "")
+      endif()
+  endif(ANDROID)
 
-include_directories( ${FREETYPE_INCLUDE_DIRS} )
+  include_directories( ${FREETYPE_INCLUDE_DIRS} )
+else()
+  list(REMOVE_ITEM GLideN64_SOURCES
+    TextDrawer.cpp
+  )
+  list(APPEND GLideN64_SOURCES
+    TextDrawerStub.cpp
+  )
+endif(NOT NO_OSD)
 
 if(VEC4_OPT)
   add_definitions(
@@ -480,6 +508,14 @@ if(EGL)
   set(OPENGL_LIBRARIES ${EGL_LIB})
 else(EGL)
   find_package(OpenGL REQUIRED)
+
+  if(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
+    add_compile_definitions(OS_FREEBSD)
+    if(OPENGL_FOUND)
+      include_directories(${OPENGL_INCLUDE_DIR})
+    endif()
+  endif()
+
   include_directories(${OpenGL_INCLUDE_DIRS})
   link_directories(${OpenGL_LIBRARY_DIRS})
   add_definitions(${OpenGL_DEFINITIONS})
@@ -488,7 +524,7 @@ else(EGL)
   endif(NOT OPENGL_FOUND)
 endif(EGL)
 
-if("${CMAKE_CXX_COMPILER_ID}" STREQUAL "GNU" OR "${CMAKE_CXX_COMPILER_ID}" STREQUAL "Clang")
+if("${CMAKE_CXX_COMPILER_ID}" STREQUAL "GNU" OR "${CMAKE_CXX_COMPILER_ID}" MATCHES "Clang")
   #check for compiler version
   execute_process(COMMAND ${CMAKE_CXX_COMPILER} -dumpversion OUTPUT_VARIABLE G++_VERSION)
   if ("${CMAKE_CXX_COMPILER_ID}" STREQUAL "GNU" AND G++_VERSION VERSION_LESS 4.8)
@@ -498,7 +534,7 @@ if("${CMAKE_CXX_COMPILER_ID}" STREQUAL "GNU" OR "${CMAKE_CXX_COMPILER_ID}" STREQ
     message("Found compiler version " ${G++_VERSION})
     message(SEND_ERROR "You need at least Clang 3.3 to compile GLideN64!")
   endif()
-  set(GCC_CPP11_COMPILE_FLAGS "-std=c++11")
+  set(GCC_CPP11_COMPILE_FLAGS "-std=c++11 -pthread")
   set( CMAKE_CXX_FLAGS  "${CMAKE_CXX_FLAGS} ${GCC_CPP11_COMPILE_FLAGS}" )
   if ("${CMAKE_CXX_COMPILER_ID}" STREQUAL "GNU")
     set(GCC_STATIC_LINK_FLAGS "-static-libgcc")
@@ -518,7 +554,24 @@ set_target_properties(
 	PREFIX ""
 )
 
-if(GLIDEN64_BUILD_TYPE STREQUAL "Release")
+get_property(is_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if(is_multi_config)
+	SET_TARGET_PROPERTIES(
+		${GLideN64_DLL_NAME}
+		PROPERTIES
+		LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/plugin
+		RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/plugin
+	)
+elseif(GLIDEN64_BUILD_TYPE)
+	SET_TARGET_PROPERTIES(
+		${GLideN64_DLL_NAME}
+		PROPERTIES
+		LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/plugin/${GLIDEN64_BUILD_TYPE}
+		RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/plugin/${GLIDEN64_BUILD_TYPE}
+	)
+endif(is_multi_config)
+
+if(USE_IPO AND GLIDEN64_BUILD_TYPE STREQUAL "Release")
   include(CheckIPOSupported)
   check_ipo_supported(RESULT result)
   if(result)
@@ -526,20 +579,9 @@ if(GLIDEN64_BUILD_TYPE STREQUAL "Release")
     set_property(TARGET ${GLideN64_DLL_NAME} PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
     set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -O3")
   endif()
-  SET_TARGET_PROPERTIES(
-        ${GLideN64_DLL_NAME}
-        PROPERTIES
-        LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/plugin/Release
-  )
-endif(GLIDEN64_BUILD_TYPE STREQUAL "Release")
+endif(USE_IPO AND GLIDEN64_BUILD_TYPE STREQUAL "Release")
 
 if(GLIDEN64_BUILD_TYPE STREQUAL "Debug")
-  SET_TARGET_PROPERTIES(
-	${GLideN64_DLL_NAME}
-	PROPERTIES
-	LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/plugin/Debug
-  )
-
   if(SDL)
         if (NOHQ)
 	  target_link_libraries(${GLideN64_DLL_NAME} PRIVATE ${OPENGL_LIBRARIES} ${SDL_LIBRARIES} ${FREETYPE_LIBRARIES} ${LOG_LIB} ${GLIDENUI_LIBRARIES} osald )
