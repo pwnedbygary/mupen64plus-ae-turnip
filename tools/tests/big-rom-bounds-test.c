@@ -121,7 +121,6 @@ static uint8_t* g_buf;
  * through cart_rom->r4300->rdram. */
 static struct rdram g_rdram;
 static struct r4300_core g_r4300;
-uint32_t g_rdram_mask = 0xffffff;
 
 static void set_rdram_size(struct cart_rom* cr, size_t dram_size)
 {
@@ -231,6 +230,30 @@ static void test_memory_layout(void)
     CHECK((size_t)(last - (uint8_t*)base) < (size_t)MB_RSP_MEM);
 
     free(base);
+}
+
+/* init_rdram() fills the size the GFX plugin reads in RomOpen(). It must be a
+ * power of two: 8MB and 4MB stay as they are, while the opt-in 63MB mode
+ * reports the full 64MB address slot so plugin address masks stay valid. */
+static void test_rdram_gfx_size(void)
+{
+    /* struct r4300_core is too large for the stack in this fixture. */
+    static struct rdram rdram;
+    static struct r4300_core r4300;
+
+    memset(&rdram, 0, sizeof(rdram));
+    memset(&r4300, 0, sizeof(r4300));
+
+    init_rdram(&rdram, NULL, RDRAM_8MB_SIZE, &r4300);
+    CHECK(rdram.dram_size == RDRAM_8MB_SIZE);
+    CHECK(g_rdram_gfx_size == RDRAM_8MB_SIZE);
+
+    init_rdram(&rdram, NULL, RDRAM_63MB_SIZE, &r4300);
+    CHECK(rdram.dram_size == RDRAM_63MB_SIZE);
+    CHECK(g_rdram_gfx_size == RDRAM_64MB_SIZE);
+
+    init_rdram(&rdram, NULL, RDRAM_4MB_SIZE, &r4300);
+    CHECK(g_rdram_gfx_size == RDRAM_4MB_SIZE);
 }
 
 /* The opt-in 63MB RDRAM mode reserves a full 64MB slot and maps the last
@@ -427,6 +450,7 @@ int main(void)
     test_dma_last_word();
     test_cpu_below_64mb_boundary();
     test_memory_layout();
+    test_rdram_gfx_size();
     test_rdram_64mb_layout();
     check_canaries();
 

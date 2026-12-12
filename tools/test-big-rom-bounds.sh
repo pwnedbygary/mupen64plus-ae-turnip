@@ -9,6 +9,7 @@ trap 'rm -rf "$work"' EXIT
   -I mupen64plus-core/upstream/subprojects/md5 \
   tools/tests/big-rom-bounds-test.c \
   mupen64plus-core/upstream/src/device/cart/cart_rom.c \
+  mupen64plus-core/upstream/src/device/rdram/rdram.c \
   -Wl,--gc-sections -o "$work/big-rom-bounds-test"
 "$work/big-rom-bounds-test"
 echo "big-ROM bounds check passed"

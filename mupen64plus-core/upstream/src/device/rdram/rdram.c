@@ -37,6 +37,11 @@
  * a 64MB wrap when the opt-in 63MB RDRAM mode is active. */
 uint32_t g_rdram_mask = 0xffffff;
 
+/* RDRAM size reported to the GFX plugin; see rdram.h. init_rdram() fills it
+ * during init_device(), before gfx.romOpen(), so a plugin that keeps the
+ * GFX_INFO.RDRAM_SIZE pointer reads the real value in RomOpen(). */
+uint32_t g_rdram_gfx_size = 0;
+
 /* XXX: deduce # of RDRAM modules from it's total size
  * Assume only 2Mo RDRAM modules.
  * Proper way of doing it would be to declare in init_rdram
@@ -148,6 +153,8 @@ void init_rdram(struct rdram* rdram,
     rdram->r4300 = r4300;
     rdram->corrupted_handler = 0;
     g_rdram_mask = (dram_size > RDRAM_16MB_SIZE) ? 0x3ffffff : 0xffffff;
+    g_rdram_gfx_size = (dram_size == RDRAM_63MB_SIZE)
+        ? RDRAM_64MB_SIZE : (uint32_t) dram_size;
 }
 
 void poweron_rdram(struct rdram* rdram)

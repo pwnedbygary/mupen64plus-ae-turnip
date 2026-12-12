@@ -52,6 +52,12 @@ enum { RDRAM_MAX_MODULES_COUNT = 32 };
  * 63MB RDRAM mode. */
 extern uint32_t g_rdram_mask;
 
+/* Power-of-two RDRAM size reported to the GFX plugin through GFX_INFO.RDRAM_SIZE.
+ * Plugins mask addresses with (size - 1), so the 63MB mode reports the full
+ * 64MB slot. Zero until init_rdram() runs; plugins read it in RomOpen(), after
+ * init_device(), so the value is current by then. */
+extern uint32_t g_rdram_gfx_size;
+
 struct rdram
 {
     uint32_t regs[RDRAM_MAX_MODULES_COUNT][RDRAM_REGS_COUNT];

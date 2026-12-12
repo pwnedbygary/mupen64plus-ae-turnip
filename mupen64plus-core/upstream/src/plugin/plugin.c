@@ -118,10 +118,6 @@ static const rsp_plugin_functions dummy_rsp = {
 };
 
 static GFX_INFO gfx_info;
-/* RDRAM size reported to the GFX plugin. Always a power of two, because plugins
- * mask RDRAM addresses with (RDRAM_SIZE - 1); the opt-in 63MB RDRAM mode reports
- * the full 64MB address slot. Set in plugin_start_gfx(). */
-static unsigned int l_GfxRDRAMSize;
 static AUDIO_INFO audio_info;
 static CONTROL_INFO control_info;
 static RSP_INFO rsp_info;
@@ -287,9 +283,10 @@ static m64p_error plugin_start_gfx(void)
 
     gfx_info.version = 2; //Version 2 added SP_STATUS_REG and RDRAM_SIZE
     gfx_info.SP_STATUS_REG = &g_dev.sp.regs[SP_STATUS_REG];
-    l_GfxRDRAMSize = (g_dev.rdram.dram_size == RDRAM_63MB_SIZE)
-        ? RDRAM_64MB_SIZE : (unsigned int) g_dev.rdram.dram_size;
-    gfx_info.RDRAM_SIZE = &l_GfxRDRAMSize;
+    /* The RDRAM size is filled by init_rdram() during device init, which runs
+     * after plugin_start_gfx() but before gfx.romOpen(); plugins read it in
+     * RomOpen(), so the pointer must outlive this call. */
+    gfx_info.RDRAM_SIZE = &g_rdram_gfx_size;
 
     /* call the audio plugin */
     if (!gfx.initiateGFX(gfx_info))
