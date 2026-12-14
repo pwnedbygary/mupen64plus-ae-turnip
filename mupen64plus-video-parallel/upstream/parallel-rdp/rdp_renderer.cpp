@@ -33,9 +33,33 @@
 #else
 #include "shaders/slangmosh.hpp"
 #endif
+#include <cctype>
 
 namespace RDP
 {
+
+static bool contains_ignore_case(const char *haystack, const char *needle)
+{
+	if (!haystack || !needle)
+		return false;
+
+	for (; *haystack; haystack++)
+	{
+		const char *h = haystack;
+		const char *n = needle;
+
+		while (*h && *n && tolower((unsigned char)*h) == tolower((unsigned char)*n))
+		{
+			h++;
+			n++;
+		}
+
+		if (!*n)
+			return true;
+	}
+
+	return false;
+}
 Renderer::Renderer(CommandProcessor &processor_)
 	: processor(processor_)
 {
@@ -196,6 +220,29 @@ bool Renderer::init_caps()
 		}
 
 		// Intel ANV *must* use small integer arithmetic, or it doesn't pass test suite.
+	}
+
+	// Turnip (Mesa) on Adreno is known to miscompile some 8/16-bit integer
+	// arithmetic shader variants, so disable small types there. The vendored
+	// Vulkan headers have no VK_DRIVER_ID_MESA_TURNIP, so match on the driver
+	// name / device name instead.
+	{
+		bool turnip_driver = false;
+
+		if (features.supports_driver_properties)
+		{
+			turnip_driver = contains_ignore_case(features.driver_properties.driverName, "turnip") ||
+			                contains_ignore_case(features.driver_properties.driverInfo, "turnip");
+		}
+
+		if (!turnip_driver)
+			turnip_driver = contains_ignore_case(device->get_gpu_properties().deviceName, "turnip");
+
+		if (turnip_driver && !forces_small_types)
+		{
+			LOGW("Current Turnip driver is known to be buggy with 8/16-bit integer arithmetic, disabling small types for the time being.\n");
+			allow_small_types = false;
+		}
 	}
 
 	if (!allow_small_types)
