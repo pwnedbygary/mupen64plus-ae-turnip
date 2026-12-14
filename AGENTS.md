@@ -202,27 +202,26 @@ Agents must **never**:
 - Ship temporary diagnostic hooks, frame-dumping code, or verbose per-frame logging in release branches.
 - Claim a change was "verified on device" or "works on Turnip/Adreno" when only host compilation or static review was performed.
 - Silently disable tests, suppress compiler warnings globally, or bypass hardcore-mode guards to make a change pass.
-- Run more than one Qwen4 job concurrently against a single PolyStrata server (see §9).
+- Run more than one `radiance/qwen4-uncensored` job concurrently against the single-slot local Radiance model (see §9).
 - Mix requested `AGENTS.md` updates into a `fix/...`/`feat/...` issue branch; such updates get their own `docs/...` branch and commit.
 
 ---
 
 ## 9. Agent Orchestration & Local Models
 
-- **Division of labor:** the orchestrating agent plans, dispatches work, judges proof, commits, pushes, and talks to the user. Local Qwen4 agents do the grunt work (implementation) and the independent review work.
-- **Providers:**
-  - `strata` — cachy-llm PolyStrata at `http://192.168.1.254:8080/v1` (**preferred**)
-  - `strata-local` — cachy-pwn PolyStrata at `http://127.0.0.1:8080/v1` (acceptable; used for work that must run on that machine)
-  - Model: `qwen4-35b-a3b-gsq-rco-iq3_xxs`
-- **Single-slot servers:** each PolyStrata server runs **one request at a time** (`total_slots = 1`; `strata-poly` v1 refuses `--batch > 0` together with `--basinkv`). Run strictly ONE Qwen4 job per server at a time. One job on cachy-llm and one on cachy-pwn may run concurrently; never more than one in flight per machine. Extra requests only queue on the slot, thrash the conversation cache, and stall every job — do not spawn parallel agents on the same server.
+- **Division of labor:** the orchestrating agent plans, dispatches work, judges proof, commits, pushes, and talks to the user. Local Radiance worker agents do the grunt work (implementation) and the independent review work.
+- **Provider:**
+  - `radiance` — local Radiance engine at `http://127.0.0.1:8000/v1`
+  - Models: `qwen4-uncensored` (default local worker) and `minicpm5-2b` (cold, on demand)
+- **Single-slot model:** the Radiance `qwen4-uncensored` model is configured with `max-num-seqs: 1` and runs **one request at a time**. Run strictly ONE `qwen4-uncensored` job at a time; never more than one in flight. Extra requests only queue on the single slot and stall every job — do not spawn parallel agents on the same model. Jobs on other providers (e.g. `deepseek`) do not share this bottleneck and may run in parallel.
 - **Context limits & stalls:** if a worker nears its context limit or stalls, interrupt it (`session.interrupt`) and start a fresh session with the task restated and an instruction to keep context lean. Worktree state persists across sessions.
 - **Branch & worktree discipline:** every agent that edits files works on its own `fix/...` or `feat/...` branch in its own worktree — never on `master` or another issue's branch. Requested updates to this `AGENTS.md` file get their own `docs/...` branch and commit, separate from issue branches — never mixed into a `fix/...`/`feat/...` branch.
-- **Independent review before every commit:** per `docs/DEVELOPMENT_PROCESS.md`, a separate Qwen4 agent performs a read-only review of the exact snapshot (base revision, intended paths, diff, and file hashes). The commit message records the verdict and the snapshot hashes. Stage explicit paths only; push non-force.
+- **Independent review before every commit:** per `docs/DEVELOPMENT_PROCESS.md`, a separate review agent (a local Radiance worker by default, or another independent model) performs a read-only review of the exact snapshot (base revision, intended paths, diff, and file hashes). The commit message records the verdict and the snapshot hashes. Stage explicit paths only; push non-force.
 - **Worker contract (avoid loops):**
   - Hand each worker a bounded, verifiable task: exact files, line anchors and the exact patch or code snippet when the change is mechanical. Never ask a worker to explore the codebase.
   - Tell the worker to open only the named files, read each at most once, make the edit before any further reading, and run the listed commands; if it cannot apply the edit, it must stop and report BLOCKED instead of re-reading.
   - Give a hard budget and a stop rule, for example at most 15 tool calls, and stop and report if no file has been edited after the first 10.
-  - Split multi-file synthesis into one-file chunks; keep open-ended design in the orchestrator (or a stronger model) and use Qwen4 for bounded application, verification and review.
+  - Split multi-file synthesis into one-file chunks; keep open-ended design in the orchestrator (or a stronger model) and use the local Radiance worker for bounded application, verification and review.
   - Prefer a patch file or script the worker applies and verifies over open-ended editing.
   - Watch the first turns: if the worker repeats "let me read/examine" without worktree changes, interrupt it and restart with a smaller, exact spec.
   - Keep worker context small and restart in a fresh session when context pressure appears.
