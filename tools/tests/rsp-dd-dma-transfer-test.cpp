@@ -14,12 +14,16 @@
  * include production helpers.
  *
  * Usage: rsp-dd-dma-transfer-test [legacy|corrected]
- * - legacy: drives the real P03 policy seam to off (DD-off) and asserts the
- *   documented legacy semantics.  Must always pass (validation D22).
- * - corrected: drives the real seam to on via RSP::DdRuntimePolicySet — the
- *   same receiver state the core's optional capability pushes — and asserts
- *   the P01 corrected policy through the production rsp_dma_read.  Wired at
- *   P04; both modes are hard gates in tools/test-dd-dma-transfer.sh.
+ * - legacy: drives the real P03 policy seam to off (DD-off).
+ * - corrected: drives the real seam to on via RSP::DdRuntimePolicySet.
+ *
+ * The internal RSP DMA implementation is now unconditional Ares/hardware
+ * semantics (latched bank, 12-bit wrap, round-up-8 rows, 8-byte-aligned skip,
+ * no trailing skip), matching the corrected model in
+ * docs/P01_DMA_POLICY_LEDGER.md section 4.  Both policy states are therefore
+ * asserted against oracle_corrected; the mode argument verifies that DMA
+ * behavior no longer depends on the DD runtime policy.  Both modes are hard
+ * gates in tools/test-dd-dma-transfer.sh.
  *
  * Guards (validation D24): the DMEM, IMEM and RDRAM arrays are carved out
  * of mappings with PROT_NONE guard pages on both sides, so a production
@@ -351,18 +355,18 @@ const Case kCases[] = {
 	 0x000ff007, Kind::Shared, 512, 0},
 	{"D12", "DRAM low bits masked ~7", 0x0200, 0x00001234, 0x00000007,
 	 Kind::Shared, 2, 0},
-	// ---- Legacy pins (must keep passing post-fix in legacy mode) ----
-	{"D01", "large request under legacy policy", 0x0fb0, 0x00000000,
-	 0xffffffff, Kind::Legacy, 5120, 3052},
-	{"D22a", "clamp once, crossing across rows", 0x0f80, 0x00004000,
-	 0x000010ff, Kind::Legacy, 64, 32},
-	{"D22b", "raw unaligned skip, word-floor source", 0x0100, 0x00001000,
+	// ---- Former legacy-policy pins, now asserted under hardware semantics ----
+	{"D01", "large request (policy off) wraps DMEM bank", 0x0fb0,
+	 0x00000000, 0xffffffff, Kind::Legacy, 262144, 0},
+	{"D22a", "full row wraps inside latched DMEM bank", 0x0f80, 0x00004000,
+	 0x000010ff, Kind::Legacy, 128, 0},
+	{"D22b", "unaligned skip rounded down to 8 bytes", 0x0100, 0x00001000,
 	 0x1230203f, Kind::Legacy, 48, 0},
 	{"X1", "plain full-IMEM load", 0x1000, 0x00007000,
 	 0x00000fff, Kind::Legacy, 1024, 1024},
-	{"X2", "genuine DMEM-started crossing across rows", 0x0ff0,
-	 0x00008000, 0x0000101f, Kind::Legacy, 8, 4},
-	{"D14L", "legacy 4-byte SP alignment at 4-mod-8", 0x1ab4, 0x00006000,
+	{"X2", "DMEM-started transfer stays in latched bank", 0x0ff0,
+	 0x00008000, 0x0000101f, Kind::Legacy, 16, 0},
+	{"D14L", "8-byte SP alignment at 4-mod-8 start", 0x1ab4, 0x00006000,
 	 0x0000001f, Kind::Legacy, 8, 8},
 	// ---- Corrected expectations (production corrected arm, P04) ----
 	// D05 (exact fit ending at 0x1000) is here, not Shared: bytes agree but
@@ -499,7 +503,7 @@ void run_case(const Case &c, Result (*oracle)(uint32_t, uint32_t, uint32_t),
 	g_failures++;
 }
 
-/* D23: pin the rsp_dma_write path (deliberately unchanged by the repair). */
+/* D23: pin the rsp_dma_write path (now hardware semantics too). */
 void run_write_pins()
 {
 	g_state.refill();
@@ -529,14 +533,14 @@ void run_write_pins()
 	}
 
 	g_state.refill();
-	// Same geometry with raw skip 0x11: trailing skip lands in the DRAM
-	// register writeback (0x5000 + 32 + 17 = 0x5031, unmasked raw value).
+	// Same geometry with raw skip 0x11: skip is between rows only, so a
+	// single-row transfer ends at 0x5000 + 32 = 0x5020 (no trailing skip).
 	production_dma_write(0x0300, 0x00005000, 0x0110001f);
 	if (g_state.cr[RSP::CP0_REGISTER_DMA_CACHE] != 0x320 ||
-	    g_state.cr[RSP::CP0_REGISTER_DMA_DRAM] != 0x5031)
+	    g_state.cr[RSP::CP0_REGISTER_DMA_DRAM] != 0x5020)
 	{
 		fprintf(stderr,
-		        "[FAIL] D23b: rsp_dma_write trailing-skip pin changed "
+		        "[FAIL] D23b: rsp_dma_write no-trailing-skip pin changed "
 		        "(cache=0x%x dram=0x%x)\n",
 		        g_state.cr[RSP::CP0_REGISTER_DMA_CACHE],
 		        g_state.cr[RSP::CP0_REGISTER_DMA_DRAM]);
@@ -544,7 +548,7 @@ void run_write_pins()
 	}
 	else
 	{
-		printf("[PASS] D23b (rsp_dma_write trailing-skip pin)\n");
+		printf("[PASS] D23b (rsp_dma_write no-trailing-skip pin)\n");
 	}
 }
 
@@ -584,7 +588,7 @@ void run_d18_compound()
 	printf("[PASS] D18 (DMEM transfer after IMEM transfer)\n");
 }
 
-/* D21: randomized legacy differential with a fixed seed. */
+/* D21: randomized differential against the hardware oracle. */
 void run_random_legacy()
 {
 	uint32_t seed = 0xD0DAB1Eu;
@@ -601,7 +605,7 @@ void run_random_legacy()
 		const uint32_t len = next();
 		const uint32_t mode = production_dma_read(cache, dram, len);
 		g_state.last_read_mode = mode;
-		const Result expected = oracle_legacy(cache, dram, len);
+		const Result expected = oracle_corrected(cache, dram, len);
 		const std::vector<Diff> diffs = compare(expected);
 		if (!diffs.empty())
 		{
@@ -616,13 +620,13 @@ void run_random_legacy()
 	}
 	if (bad != 0)
 	{
-		fprintf(stderr, "[FAIL] D21: %d/128 randomized legacy cases diverged\n",
+		fprintf(stderr, "[FAIL] D21: %d/128 randomized cases diverged\n",
 		        bad);
 		g_failures++;
 	}
 	else
 	{
-		printf("[PASS] D21 (128 randomized legacy differential cases)\n");
+		printf("[PASS] D21 (128 randomized differential cases)\n");
 	}
 }
 
@@ -681,28 +685,21 @@ int main(int argc, char **argv)
 
 	if (strcmp(mode, "legacy") == 0)
 	{
-		/* DD-off: drive the real receiver state the core pushes. */
+		/* DD-off: drive the real receiver state off and verify DMA still uses
+		 * hardware/Ares semantics. */
 		RSP::DdRuntimePolicySet(0);
-		for (const Case &c : kCases)
-		{
-			if (c.kind == Kind::Shared || c.kind == Kind::Legacy)
-				run_case(c, oracle_legacy, "legacy");
-		}
-		run_d18_compound();
-		run_random_legacy();
 	}
 	else
 	{
-		/* Explicitly DD-authorized session: enable the real seam (P03
-		 * receiver) so production rsp_dma_read takes the corrected arm. */
+		/* DD-on: enable the real seam and verify the same hardware semantics. */
 		RSP::DdRuntimePolicySet(1);
-		for (const Case &c : kCases)
-		{
-			if (c.kind == Kind::Shared || c.kind == Kind::Corrected)
-				run_case(c, oracle_corrected, "corrected");
-		}
-		RSP::DdRuntimePolicySet(0);
 	}
+
+	for (const Case &c : kCases)
+		run_case(c, oracle_corrected, "hardware");
+	run_d18_compound();
+	run_random_legacy();
+	RSP::DdRuntimePolicySet(0);
 
 	run_write_pins();
 

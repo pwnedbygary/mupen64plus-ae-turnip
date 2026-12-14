@@ -123,16 +123,17 @@ extern "C"
 
 #ifdef PARALLEL_INTEGRATION
 	/*
-	 * Corrected internal-RSP-DMA-read arm (P04), implementing the P01
-	 * policy ledger (docs/P01_DMA_POLICY_LEDGER.md §4, pinned Ares model):
-	 * the bank is latched from bit 12 and never changes (row 1), the
-	 * destination wraps inside that bank (row 2), the full decoded row
-	 * length is used with no bank-boundary clamp (row 3), the skip is
-	 * aligned to 8 bytes and added only between rows (rows 7 and 10), and
-	 * the final registers follow rows 9 and 10.  Dirty blocks are marked
-	 * with the production expression for actual IMEM word writes only
-	 * (row 12), covering wrapped regions. This arm derives its geometry
-	 * from the unmodified length register and never touches the legacy path.
+	 * Internal RSP DMA, Ares/hardware semantics (docs/P01_DMA_POLICY_LEDGER.md
+	 * section 4): the SP bank (DMEM/IMEM) is latched from DMA cache bit 12 for
+	 * the whole transfer and the 12-bit offset wraps inside that bank; the row
+	 * length is the full round-up-8(raw+1) with no bank-boundary clamp; skip is
+	 * 8-byte aligned and applied between rows only; registers expose the final
+	 * latched bank + wrapped offset and 24-bit DRAM address.
+	 *
+	 * This matters on real games: e.g. libdragon's rdpq_clear_z issues an
+	 * RSP->RDRAM DMA of 75 x 2048-byte rows from DMEM offset 0 with the DMEM
+	 * bank latched. Walking the bank bit would read IMEM into every other 4 KiB
+	 * block of the depth buffer.
 	 */
 	static int rsp_dma_read_corrected(RSP::CPUState *rsp, uint32_t length_reg)
 	{
@@ -173,12 +174,11 @@ extern "C"
 				dest_offset = (dest_offset + 8) & 0xFFF;
 				source += 8;
 			}
-			/* Row 10: skip advances the DRAM address only between rows. */
+			/* Skip advances the DRAM address only between rows. */
 			if (i + 1 < rows)
 				source += skip;
 		}
 
-		/* Rows 9 and 10: exposed final register poststates. */
 		*rsp->cp0.cr[CP0_REGISTER_DMA_DRAM] = source & 0x00ffffff;
 		*rsp->cp0.cr[CP0_REGISTER_DMA_CACHE] = (region << 12) | dest_offset;
 
@@ -188,101 +188,48 @@ extern "C"
 	static int rsp_dma_read(RSP::CPUState *rsp)
 	{
 		uint32_t length_reg = *rsp->cp0.cr[CP0_REGISTER_DMA_READ_LENGTH];
-		uint32_t length = (length_reg & 0xFFF) + 1;
-		uint32_t skip = (length_reg >> 20) & 0xFFF;
-		unsigned count = (length_reg >> 12) & 0xFF;
+		return rsp_dma_read_corrected(rsp, length_reg);
+	}
 
-		/*
-		 * The explicit DD runtime policy independently selects corrected
-		 * transfer semantics. All other sessions retain the legacy path.
-		 */
-		if (RSP::DdRuntimePolicyEnabled() != 0)
-			return rsp_dma_read_corrected(rsp, length_reg);
+	static void rsp_dma_write_corrected(RSP::CPUState *rsp, uint32_t length_reg)
+	{
+		const uint32_t row_length = ((length_reg & 0xFFF) | 7) + 1;
+		const unsigned rows = ((length_reg >> 12) & 0xFF) + 1;
+		const uint32_t skip = ((length_reg >> 20) & 0xFFF) & 0xFF8;
+		const uint32_t cache13 =
+		    *rsp->cp0.cr[CP0_REGISTER_DMA_CACHE] & 0x1fff;
+		const uint32_t region = (cache13 >> 12) & 1;
+		uint32_t source_offset = cache13 & 0xFF8;
+		uint32_t dest = *rsp->cp0.cr[CP0_REGISTER_DMA_DRAM] & ~0x7u;
 
-		// Force alignment.
-		length = (length + 0x7) & ~0x7;
-		*rsp->cp0.cr[CP0_REGISTER_DMA_CACHE] &= ~0x3;
-		*rsp->cp0.cr[CP0_REGISTER_DMA_DRAM] &= ~0x7;
-
-		// Check length.
-		if (((*rsp->cp0.cr[CP0_REGISTER_DMA_CACHE] & 0xFFF) + length) > 0x1000)
-			length = 0x1000 - (*rsp->cp0.cr[CP0_REGISTER_DMA_CACHE] & 0xFFF);
-		unsigned i = 0;
-		uint32_t source = *rsp->cp0.cr[CP0_REGISTER_DMA_DRAM];
-		uint32_t dest = *rsp->cp0.cr[CP0_REGISTER_DMA_CACHE];
-		do
+		for (unsigned i = 0; i < rows; ++i)
 		{
-			unsigned j = 0;
-			do
+			for (uint32_t j = 0; j < row_length; j += 8)
 			{
-				uint32_t source_addr = (source + j) & 0x7FFFFC;
-				uint32_t dest_addr = (dest + j) & 0x1FFC;
-				uint32_t word = rsp->rdram[source_addr >> 2];
-				if (dest_addr & 0x1000)
-				{
-					// Invalidate IMEM.
-					unsigned block = (dest_addr & 0xfff) / CODE_BLOCK_SIZE;
-					rsp->dirty_blocks |= (0x3 << block) >> 1;
-					//rsp->dirty_blocks = ~0u;
-					rsp->imem[(dest_addr & 0xfff) >> 2] = word;
-				}
-				else
-					rsp->dmem[dest_addr >> 2] = word;
+				const uint32_t dest_addr = (dest + j) & 0x7FFFFC;
+				const uint32_t dest_addr_hi = (dest + j + 4) & 0x7FFFFC;
+				const uint32_t word_lo = region ? rsp->imem[source_offset >> 2]
+				                                 : rsp->dmem[source_offset >> 2];
+				const uint32_t word_hi = region ? rsp->imem[(source_offset + 4) >> 2]
+				                                 : rsp->dmem[(source_offset + 4) >> 2];
+				rsp->rdram[dest_addr >> 2] = word_lo;
+				rsp->rdram[dest_addr_hi >> 2] = word_hi;
+				source_offset = (source_offset + 8) & 0xFFF;
+			}
+			dest += row_length;
+			/* Skip advances the DRAM address only between rows. */
+			if (i + 1 < rows)
+				dest += skip;
+		}
 
-				j += 4;
-			} while (j < length);
-
-			source += length + skip;
-			dest += length;
-		} while (++i <= count);
-
-		*rsp->cp0.cr[CP0_REGISTER_DMA_DRAM] = source;
-		*rsp->cp0.cr[CP0_REGISTER_DMA_CACHE] = dest;
-
-		return rsp->dirty_blocks ? MODE_CHECK_FLAGS : MODE_CONTINUE;
+		*rsp->cp0.cr[CP0_REGISTER_DMA_CACHE] = (region << 12) | source_offset;
+		*rsp->cp0.cr[CP0_REGISTER_DMA_DRAM] = dest & 0x00ffffff;
 	}
 
 	static void rsp_dma_write(RSP::CPUState *rsp)
 	{
 		uint32_t length_reg = *rsp->cp0.cr[CP0_REGISTER_DMA_WRITE_LENGTH];
-		uint32_t length = (length_reg & 0xFFF) + 1;
-		uint32_t skip = (length_reg >> 20) & 0xFFF;
-		unsigned count = (length_reg >> 12) & 0xFF;
-
-		// Force alignment.
-		length = (length + 0x7) & ~0x7;
-		*rsp->cp0.cr[CP0_REGISTER_DMA_CACHE] &= ~0x3;
-		*rsp->cp0.cr[CP0_REGISTER_DMA_DRAM] &= ~0x7;
-
-		// Check length.
-		if (((*rsp->cp0.cr[CP0_REGISTER_DMA_CACHE] & 0xFFF) + length) > 0x1000)
-			length = 0x1000 - (*rsp->cp0.cr[CP0_REGISTER_DMA_CACHE] & 0xFFF);
-
-		uint32_t dest = *rsp->cp0.cr[CP0_REGISTER_DMA_DRAM];
-		uint32_t source = *rsp->cp0.cr[CP0_REGISTER_DMA_CACHE];
-
-		unsigned i = 0;
-		do
-		{
-			unsigned j = 0;
-
-			do
-			{
-				uint32_t source_addr = (source + j) & 0x1FFC;
-				uint32_t dest_addr = (dest + j) & 0x7FFFFC;
-
-				rsp->rdram[dest_addr >> 2] =
-				    (source_addr & 0x1000) ? rsp->imem[(source_addr & 0xfff) >> 2] : rsp->dmem[source_addr >> 2];
-
-				j += 4;
-			} while (j < length);
-
-			source += length;
-			dest += length + skip;
-		} while (++i <= count);
-
-		*rsp->cp0.cr[CP0_REGISTER_DMA_CACHE] = source;
-		*rsp->cp0.cr[CP0_REGISTER_DMA_DRAM] = dest;
+		rsp_dma_write_corrected(rsp, length_reg);
 	}
 #endif
 

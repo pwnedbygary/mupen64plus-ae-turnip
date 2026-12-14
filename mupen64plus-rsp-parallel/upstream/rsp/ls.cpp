@@ -35,25 +35,18 @@ extern "C"
 		WRITE_MEM_U8(rsp->dmem, addr, v);
 	}
 
-	// Load 16-bit
+	// Load 16-bit: Ares/hardware byte semantics (DSV field selects byte offset in the 128-bit register).
 	void RSP_LSV(RSP::CPUState *rsp, unsigned rt, unsigned e, int offset, unsigned base)
 	{
 		TRACE_LS(LSV);
-		if (e & 1)
-			return;
-
-		unsigned addr = (rsp->sr[base] + offset * 2) & 0xfff;
-		unsigned correction = addr & 3;
-		if (correction == 3)
-			return;
-
-		uint16_t result;
-		if (correction == 1)
-			result = (READ_MEM_U8(rsp->dmem, addr + 0) << 8) | (READ_MEM_U8(rsp->dmem, addr + 1) << 0);
-		else
-			result = READ_MEM_U16(rsp->dmem, addr);
-
-		rsp->cp2.regs[rt].e[e >> 1] = result;
+		uint32_t address = rsp->sr[base] + offset * 2;
+		const unsigned start = e & 0xf;
+		unsigned end = start + 2;
+		if (end > 16)
+			end = 16;
+		auto *bytes = reinterpret_cast<uint8_t *>(rsp->cp2.regs[rt].e);
+		for (unsigned off = start; off < end; ++off)
+			bytes[MES(off & 0xf)] = READ_MEM_U8(rsp->dmem, (address++) & 0xfff);
 	}
 
 	// Store 16-bit
@@ -72,331 +65,276 @@ extern "C"
 		WRITE_MEM_U8(rsp->dmem, (addr + 1) & 0xfff, v1);
 	}
 
-	// Load 32-bit
+	// Load 32-bit: Ares/hardware byte semantics.
 	void RSP_LLV(RSP::CPUState *rsp, unsigned rt, unsigned e, int offset, unsigned base)
 	{
 		TRACE_LS(LLV);
-		unsigned addr = (rsp->sr[base] + offset * 4) & 0xfff;
-		if (e & 1)
-			return;
-		if (addr & 1)
-			return;
-		e >>= 1;
-
-		rsp->cp2.regs[rt].e[e] = READ_MEM_U16(rsp->dmem, addr);
-		rsp->cp2.regs[rt].e[(e + 1) & 7] = READ_MEM_U16(rsp->dmem, (addr + 2) & 0xfff);
+		uint32_t address = rsp->sr[base] + offset * 4;
+		const unsigned start = e & 0xf;
+		unsigned end = start + 4;
+		if (end > 16)
+			end = 16;
+		auto *bytes = reinterpret_cast<uint8_t *>(rsp->cp2.regs[rt].e);
+		for (unsigned off = start; off < end; ++off)
+			bytes[MES(off & 0xf)] = READ_MEM_U8(rsp->dmem, (address++) & 0xfff);
 	}
 
-	// Store 32-bit
+	// Store 32-bit: Ares/hardware byte semantics.
 	void RSP_SLV(RSP::CPUState *rsp, unsigned rt, unsigned e, int offset, unsigned base)
 	{
 		TRACE_LS(SLV);
-		if ((e & 1) || (e > 0xc))
-			return;
-		unsigned addr = (rsp->sr[base] + offset * 4) & 0xfff;
-
-#ifdef INTENSE_DEBUG
-		fprintf(stderr, "SLV 0x%x, e = %u\n", addr, e);
-#endif
-
-		if (addr & 1)
-			return;
-		e >>= 1;
-
-		uint16_t v0 = rsp->cp2.regs[rt].e[e];
-		uint16_t v1 = rsp->cp2.regs[rt].e[e + 1];
-		WRITE_MEM_U16(rsp->dmem, addr, v0);
-		WRITE_MEM_U16(rsp->dmem, (addr + 2) & 0xfff, v1);
+		uint32_t address = rsp->sr[base] + offset * 4;
+		const unsigned start = e & 0xf;
+		const unsigned end = start + 4;
+		const auto *bytes = reinterpret_cast<const uint8_t *>(rsp->cp2.regs[rt].e);
+		for (unsigned off = start; off < end; ++off)
+			WRITE_MEM_U8(rsp->dmem, (address++) & 0xfff, bytes[MES(off & 0xf)]);
 	}
 
-	// Load 64-bit
+	// Load 64-bit: Ares/hardware byte semantics.
 	void RSP_LDV(RSP::CPUState *rsp, unsigned rt, unsigned e, int offset, unsigned base)
 	{
 		TRACE_LS(LDV);
-		if (e & 1)
-			return;
-		unsigned addr = (rsp->sr[base] + offset * 8) & 0xfff;
-		auto *reg = rsp->cp2.regs[rt].e;
-		e >>= 1;
-
-		if (addr & 1)
-		{
-			reg[e + 0] = (READ_MEM_U8(rsp->dmem, addr + 0) << 8) | READ_MEM_U8(rsp->dmem, addr + 1);
-			reg[e + 1] = (READ_MEM_U8(rsp->dmem, addr + 2) << 8) | READ_MEM_U8(rsp->dmem, addr + 3);
-			reg[e + 2] = (READ_MEM_U8(rsp->dmem, addr + 4) << 8) | READ_MEM_U8(rsp->dmem, addr + 5);
-			reg[e + 3] = (READ_MEM_U8(rsp->dmem, addr + 6) << 8) | READ_MEM_U8(rsp->dmem, addr + 7);
-		}
-		else
-		{
-			reg[e + 0] = READ_MEM_U16(rsp->dmem, addr);
-			reg[e + 1] = READ_MEM_U16(rsp->dmem, (addr + 2) & 0xfff);
-			reg[e + 2] = READ_MEM_U16(rsp->dmem, (addr + 4) & 0xfff);
-			reg[e + 3] = READ_MEM_U16(rsp->dmem, (addr + 6) & 0xfff);
-		}
+		uint32_t address = rsp->sr[base] + offset * 8;
+		const unsigned start = e & 0xf;
+		unsigned end = start + 8;
+		if (end > 16)
+			end = 16;
+		auto *bytes = reinterpret_cast<uint8_t *>(rsp->cp2.regs[rt].e);
+		for (unsigned off = start; off < end; ++off)
+			bytes[MES(off & 0xf)] = READ_MEM_U8(rsp->dmem, (address++) & 0xfff);
 	}
 
-	// Store 64-bit
+	// Store 64-bit: Ares/hardware byte semantics.
 	void RSP_SDV(RSP::CPUState *rsp, unsigned rt, unsigned e, int offset, unsigned base)
 	{
 		TRACE_LS(SDV);
-		unsigned addr = (rsp->sr[base] + offset * 8) & 0xfff;
-
-#ifdef INTENSE_DEBUG
-		fprintf(stderr, "SDV 0x%x, e = %u\n", addr, e);
-#endif
-
-		// Handle illegal scenario.
-		if ((e > 8) || (e & 1) || (addr & 1))
-		{
-			for (unsigned i = 0; i < 8; i++)
-			{
-				WRITE_MEM_U8(rsp->dmem, (addr + i) & 0xfff,
-				             reinterpret_cast<const uint8_t *>(rsp->cp2.regs[rt].e)[MES((e + i) & 0xf)]);
-			}
-		}
-		else
-		{
-			e >>= 1;
-			for (unsigned i = 0; i < 4; i++)
-			{
-				WRITE_MEM_U16(rsp->dmem, (addr + 2 * i) & 0xfff, rsp->cp2.regs[rt].e[e + i]);
-			}
-		}
+		uint32_t address = rsp->sr[base] + offset * 8;
+		const unsigned start = e & 0xf;
+		const unsigned end = start + 8;
+		const auto *bytes = reinterpret_cast<const uint8_t *>(rsp->cp2.regs[rt].e);
+		for (unsigned off = start; off < end; ++off)
+			WRITE_MEM_U8(rsp->dmem, (address++) & 0xfff, bytes[MES(off & 0xf)]);
 	}
 
-	// Load 8x8-bit into high bits.
+	// Load 8x8-bit into high bits: Ares/hardware lane semantics.
 	void RSP_LPV(RSP::CPUState *rsp, unsigned rt, unsigned e, int offset, unsigned base)
 	{
 		TRACE_LS(LPV);
-		if (e != 0)
-			return;
-
-		unsigned addr = (rsp->sr[base] + offset * 8) & 0xfff;
+		const uint32_t address = rsp->sr[base] + offset * 8;
+		const int index = int(address & 7) - int(e & 0xf);
+		const uint32_t base_addr = address & ~7u;
 		auto *reg = rsp->cp2.regs[rt].e;
-		for (unsigned i = 0; i < 8; i++)
-			reg[i] = READ_MEM_U8(rsp->dmem, (addr + i) & 0xfff) << 8;
+		for (unsigned i = 0; i < 8; ++i)
+		{
+			const uint32_t a = (base_addr + ((index + int(i)) & 15)) & 0xfff;
+			reg[i] = READ_MEM_U8(rsp->dmem, a) << 8;
+		}
 	}
 
+	// Store packed bytes: Ares/hardware lane semantics.
 	void RSP_SPV(RSP::CPUState *rsp, unsigned rt, unsigned e, int offset, unsigned base)
 	{
 		TRACE_LS(SPV);
-		if (e != 0)
-			return;
-		unsigned addr = (rsp->sr[base] + offset * 8) & 0xfff;
-		auto *reg = rsp->cp2.regs[rt].e;
-		for (unsigned i = 0; i < 8; i++)
-			WRITE_MEM_U8(rsp->dmem, (addr + i) & 0xfff, int16_t(reg[i]) >> 8);
+		uint32_t address = rsp->sr[base] + offset * 8;
+		const unsigned start = e & 0xf;
+		const unsigned end = start + 8;
+		const auto *reg = rsp->cp2.regs[rt].e;
+		const auto *bytes = reinterpret_cast<const uint8_t *>(reg);
+		for (unsigned off = start; off < end; ++off)
+		{
+			uint8_t value;
+			if ((off & 0xf) < 8)
+				value = bytes[MES((off & 7) << 1)];
+			else
+				value = static_cast<uint8_t>(reg[off & 7] >> 7);
+			WRITE_MEM_U8(rsp->dmem, (address++) & 0xfff, value);
+		}
 	}
 
-	// Load 8x8-bit into high bits, but shift by 7 instead of 8.
-	// Was probably used for certain fixed point algorithms to get more headroom without
-	// saturation, but weird nonetheless.
+	// Load 8x8-bit into high bits, but shift by 7 instead of 8: Ares/hardware lane semantics.
 	void RSP_LUV(RSP::CPUState *rsp, unsigned rt, unsigned e, int offset, unsigned base)
 	{
 		TRACE_LS(LUV);
-		unsigned addr = (rsp->sr[base] + offset * 8) & 0xfff;
+		const uint32_t address = rsp->sr[base] + offset * 8;
+		const int index = int(address & 7) - int(e & 0xf);
+		const uint32_t base_addr = address & ~7u;
 		auto *reg = rsp->cp2.regs[rt].e;
-
-		if (e != 0)
+		for (unsigned i = 0; i < 8; ++i)
 		{
-			// Special path for Mia Hamm soccer.
-			addr += -e & 0xf;
-			for (unsigned b = 0; b < 8; b++)
-			{
-				reg[b] = READ_MEM_U8(rsp->dmem, addr) << 7;
-				--e;
-				addr -= e ? 0 : 16;
-				++addr;
-			}
-		}
-		else
-		{
-			for (unsigned i = 0; i < 8; i++)
-				reg[i] = READ_MEM_U8(rsp->dmem, (addr + i) & 0xfff) << 7;
+			const uint32_t a = (base_addr + ((index + int(i)) & 15)) & 0xfff;
+			reg[i] = READ_MEM_U8(rsp->dmem, a) << 7;
 		}
 	}
 
 	void RSP_SUV(RSP::CPUState *rsp, unsigned rt, unsigned e, int offset, unsigned base)
 	{
 		TRACE_LS(SUV);
-		if (e != 0)
-			return;
 		unsigned addr = (rsp->sr[base] + offset * 8) & 0xfff;
 		auto *reg = rsp->cp2.regs[rt].e;
+		const unsigned start = e & 0xf;
 		for (unsigned i = 0; i < 8; i++)
-			WRITE_MEM_U8(rsp->dmem, (addr + i) & 0xfff, int16_t(reg[i]) >> 7);
-	}
-
-	// Load 8x8-bits into high bits, but shift by 7 instead of 8.
-	// Seems to differ from LUV in that it loads every other byte instead of packed bytes.
-	void RSP_LHV(RSP::CPUState *rsp, unsigned rt, unsigned e, int offset, unsigned base)
-	{
-		TRACE_LS(LHV);
-		if (e != 0)
-			return;
-		unsigned addr = (rsp->sr[base] + offset * 16) & 0xfff;
-		if (addr & 0xe)
-			return;
-
-		auto *reg = rsp->cp2.regs[rt].e;
-		for (unsigned i = 0; i < 8; i++)
-			reg[i] = READ_MEM_U8(rsp->dmem, addr + 2 * i) << 7;
-	}
-
-	void RSP_SHV(RSP::CPUState *rsp, unsigned rt, unsigned e, int offset, unsigned base)
-	{
-		TRACE_LS(SHV);
-		if (e != 0)
-			return;
-		unsigned addr = (rsp->sr[base] + offset * 16) & 0xfff;
-		auto *reg = rsp->cp2.regs[rt].e;
-		for (unsigned i = 0; i < 8; i++)
-			WRITE_MEM_U8(rsp->dmem, (addr + 2 * i) & 0xfff, int16_t(reg[i]) >> 7);
-	}
-
-	// No idea what the purpose of this is.
-	void RSP_SFV(RSP::CPUState *rsp, unsigned rt, unsigned e, int offset, unsigned base)
-	{
-		TRACE_LS(SFV);
-		unsigned addr = (rsp->sr[base] + offset * 16) & 0xff3;
-		auto *reg = rsp->cp2.regs[rt].e;
-		switch (e)
 		{
-		case 0:
-			WRITE_MEM_U8(rsp->dmem, (addr + 0) & 0xfff, int16_t(reg[0]) >> 7);
-			WRITE_MEM_U8(rsp->dmem, (addr + 4) & 0xfff, int16_t(reg[1]) >> 7);
-			WRITE_MEM_U8(rsp->dmem, (addr + 8) & 0xfff, int16_t(reg[2]) >> 7);
-			WRITE_MEM_U8(rsp->dmem, (addr + 12) & 0xfff, int16_t(reg[3]) >> 7);
-			break;
-
-		case 8:
-			WRITE_MEM_U8(rsp->dmem, (addr + 0) & 0xfff, int16_t(reg[4]) >> 7);
-			WRITE_MEM_U8(rsp->dmem, (addr + 4) & 0xfff, int16_t(reg[5]) >> 7);
-			WRITE_MEM_U8(rsp->dmem, (addr + 8) & 0xfff, int16_t(reg[6]) >> 7);
-			WRITE_MEM_U8(rsp->dmem, (addr + 12) & 0xfff, int16_t(reg[7]) >> 7);
-			break;
-
-		default:
-			break;
+			const unsigned lane = (start + i) & 0xf;
+			uint8_t value;
+			if (lane < 8)
+				value = uint8_t(uint16_t(reg[lane]) >> 7);
+			else
+				value = reinterpret_cast<const uint8_t *>(reg)[MES((lane & 7) << 1)];
+			WRITE_MEM_U8(rsp->dmem, (addr + i) & 0xfff, value);
 		}
 	}
 
-	// Loads full 128-bit register, however, it seems to handle unaligned addresses in a very
-	// strange way.
+	// Load 8x8-bits into high bits, but shift by 7 instead of 8: Ares/hardware lane semantics.
+	void RSP_LHV(RSP::CPUState *rsp, unsigned rt, unsigned e, int offset, unsigned base)
+	{
+		TRACE_LS(LHV);
+		const uint32_t address = rsp->sr[base] + offset * 16;
+		const int index = int(address & 7) - int(e & 0xf);
+		const uint32_t base_addr = address & ~7u;
+		auto *reg = rsp->cp2.regs[rt].e;
+		for (unsigned i = 0; i < 8; ++i)
+		{
+			const uint32_t a = (base_addr + ((index + int(i) * 2) & 15)) & 0xfff;
+			reg[i] = READ_MEM_U8(rsp->dmem, a) << 7;
+		}
+	}
+
+	// Store 8x8-bits from high bits: Ares/hardware byte semantics.
+	void RSP_SHV(RSP::CPUState *rsp, unsigned rt, unsigned e, int offset, unsigned base)
+	{
+		TRACE_LS(SHV);
+		const uint32_t address = rsp->sr[base] + offset * 16;
+		const unsigned index = address & 7;
+		const uint32_t base_addr = address & ~7u;
+		const auto *bytes = reinterpret_cast<const uint8_t *>(rsp->cp2.regs[rt].e);
+		for (unsigned i = 0; i < 8; ++i)
+		{
+			const unsigned byte = (e + i * 2) & 0xf;
+			const uint8_t value = static_cast<uint8_t>(
+			    (bytes[MES((byte + 0) & 0xf)] << 1) |
+			    (bytes[MES((byte + 1) & 0xf)] >> 7));
+			const uint32_t a = (base_addr + ((index + i * 2) & 15)) & 0xfff;
+			WRITE_MEM_U8(rsp->dmem, a, value);
+		}
+	}
+
+	// Store 8x8-bits packed from high bits: Ares/hardware byte semantics.
+	void RSP_SFV(RSP::CPUState *rsp, unsigned rt, unsigned e, int offset, unsigned base)
+	{
+		TRACE_LS(SFV);
+		const uint32_t address = rsp->sr[base] + offset * 16;
+		const unsigned align = address & 7;
+		const uint32_t base_addr = address & ~7u;
+		const auto *reg = rsp->cp2.regs[rt].e;
+		const unsigned elem = e & 0xf;
+		unsigned indices[4] = {0, 0, 0, 0};
+		bool valid = true;
+		switch (elem)
+		{
+		case 0: case 15: indices[0] = 0; indices[1] = 1; indices[2] = 2; indices[3] = 3; break;
+		case 1:  indices[0] = 6; indices[1] = 7; indices[2] = 4; indices[3] = 5; break;
+		case 4:  indices[0] = 1; indices[1] = 2; indices[2] = 3; indices[3] = 0; break;
+		case 5:  indices[0] = 7; indices[1] = 4; indices[2] = 5; indices[3] = 6; break;
+		case 8:  indices[0] = 4; indices[1] = 5; indices[2] = 6; indices[3] = 7; break;
+		case 11: indices[0] = 3; indices[1] = 0; indices[2] = 1; indices[3] = 2; break;
+		case 12: indices[0] = 5; indices[1] = 6; indices[2] = 7; indices[3] = 4; break;
+		default: valid = false; break;
+		}
+		for (unsigned i = 0; i < 4; ++i)
+		{
+			const uint32_t a = (base_addr + ((align + i * 4) & 15)) & 0xfff;
+			const uint8_t value = valid ? static_cast<uint8_t>(reg[indices[i]] >> 7) : 0;
+			WRITE_MEM_U8(rsp->dmem, a, value);
+		}
+	}
+
+	// Load quadword: Ares/hardware byte-granular semantics.
 	void RSP_LQV(RSP::CPUState *rsp, unsigned rt, unsigned e, int offset, unsigned base)
 	{
 		TRACE_LS(LQV);
-		if (e & 1)
-			return;
-		unsigned addr = (rsp->sr[base] + offset * 16) & 0xfff;
-
-#ifdef INTENSE_DEBUG
-		fprintf(stderr, "LQV: 0x%x, e = %u, vt = %u, base = %u\n", addr, e, rt, base);
-#endif
-
-		if (addr & 1)
-			return;
-
-		unsigned b = (addr & 0xf) >> 1;
-		e >>= 1;
-
-		auto *reg = rsp->cp2.regs[rt].e;
-		for (unsigned i = b; i < 8; i++, e++, addr += 2)
-			reg[e] = READ_MEM_U16(rsp->dmem, addr & 0xfff);
+		const uint32_t address = rsp->sr[base] + offset * 16;
+		const unsigned start = e & 0xf;
+		unsigned end = 16 + start - (address & 0xf);
+		if (end > 16)
+			end = 16;
+		auto *bytes = reinterpret_cast<uint8_t *>(rsp->cp2.regs[rt].e);
+		for (unsigned off = start; off < end; ++off)
+			bytes[MES(off & 0xf)] = READ_MEM_U8(rsp->dmem, (address + (off - start)) & 0xfff);
 	}
 
 	void RSP_SQV(RSP::CPUState *rsp, unsigned rt, unsigned e, int offset, unsigned base)
 	{
 		TRACE_LS(SQV);
-		unsigned addr = (rsp->sr[base] + offset * 16) & 0xfff;
-		if (addr & 1)
-			return;
-
-		unsigned b = addr & 0xf;
-
-		auto *reg = rsp->cp2.regs[rt].e;
-
-		if (e != 0)
-		{
-			// Mia Hamm Soccer
-			for (unsigned i = 0; i < 16 - b; i++, addr++)
-			{
-				WRITE_MEM_U8(rsp->dmem, addr & 0xfff, reinterpret_cast<const uint8_t *>(reg)[MES((e + i) & 0xf)]);
-			}
-		}
-		else
-		{
-			b >>= 1;
-			for (unsigned i = b; i < 8; i++, e++, addr += 2)
-				WRITE_MEM_U16(rsp->dmem, addr & 0xfff, reg[e]);
-		}
+		uint32_t address = rsp->sr[base] + offset * 16;
+		const unsigned start = e & 0xf;
+		const unsigned end = start + (16 - (address & 0xf));
+		const auto *bytes = reinterpret_cast<const uint8_t *>(rsp->cp2.regs[rt].e);
+		for (unsigned off = start; off < end; ++off)
+			WRITE_MEM_U8(rsp->dmem, (address++) & 0xfff, bytes[MES(off & 0xf)]);
 	}
 
-	// Complements LQV?
+	// Complements LQV: Ares/hardware byte-granular semantics.
 	void RSP_LRV(RSP::CPUState *rsp, unsigned rt, unsigned e, int offset, unsigned base)
 	{
 		TRACE_LS(LRV);
-		if (e != 0)
-			return;
-		unsigned addr = (rsp->sr[base] + offset * 16) & 0xfff;
-		if (addr & 1)
-			return;
-
-		unsigned b = (addr & 0xf) >> 1;
-		addr &= ~0xf;
-
-		auto *reg = rsp->cp2.regs[rt].e;
-		for (e = 8 - b; e < 8; e++, addr += 2)
-			reg[e] = READ_MEM_U16(rsp->dmem, addr & 0xfff);
+		uint32_t address = rsp->sr[base] + offset * 16;
+		const uint32_t start = 16u - ((address & 0xf) - uint32_t(e & 0xf));
+		address &= ~0xfu;
+		auto *bytes = reinterpret_cast<uint8_t *>(rsp->cp2.regs[rt].e);
+		for (uint32_t off = start; off < 16; ++off)
+			bytes[MES(off & 0xf)] = READ_MEM_U8(rsp->dmem, (address++) & 0xfff);
 	}
 
 	void RSP_SRV(RSP::CPUState *rsp, unsigned rt, unsigned e, int offset, unsigned base)
 	{
 		TRACE_LS(SRV);
-		if (e != 0)
-			return;
-		unsigned addr = (rsp->sr[base] + offset * 16) & 0xfff;
-		if (addr & 1)
-			return;
-
-		unsigned b = (addr & 0xf) >> 1;
-		addr &= ~0xf;
-
-		auto *reg = rsp->cp2.regs[rt].e;
-		for (e = 8 - b; e < 8; e++, addr += 2)
-			WRITE_MEM_U16(rsp->dmem, addr & 0xfff, reg[e]);
+		uint32_t address = rsp->sr[base] + offset * 16;
+		const unsigned start = e & 0xf;
+		const unsigned end = start + (address & 0xf);
+		const unsigned rot = 16 - (address & 0xf);
+		address &= ~0xfu;
+		const auto *bytes = reinterpret_cast<const uint8_t *>(rsp->cp2.regs[rt].e);
+		for (unsigned off = start; off < end; ++off)
+			WRITE_MEM_U8(rsp->dmem, (address++) & 0xfff, bytes[MES((off + rot) & 0xf)]);
 	}
 
-	// Transposed stuff?
+	// Load transpose: Ares/hardware byte semantics.
 	void RSP_LTV(RSP::CPUState *rsp, unsigned rt, unsigned e, int offset, unsigned base)
 	{
 		TRACE_LS(LTV);
-		if (e & 1)
-			return;
-		if (rt & 7)
-			return;
-		unsigned addr = (rsp->sr[base] + offset * 16) & 0xfff;
-		if (addr & 0xf)
-			return;
-
-		for (unsigned i = 0; i < 8; i++)
-			rsp->cp2.regs[rt + i].e[(-e / 2 + i) & 7] = READ_MEM_U16(rsp->dmem, addr + 2 * i);
+		const uint32_t address = rsp->sr[base] + offset * 16;
+		const uint32_t begin = address & ~7u;
+		const unsigned rel = (e + (address & 8)) & 0xf;
+		const unsigned vtbase = rt & ~7u;
+		unsigned vtoff = (e & 0xf) >> 1;
+		for (unsigned i = 0; i < 8; ++i)
+		{
+			auto *bytes = reinterpret_cast<uint8_t *>(rsp->cp2.regs[vtbase + vtoff].e);
+			bytes[MES((i * 2 + 0) & 0xf)] = READ_MEM_U8(rsp->dmem, (begin + ((rel + i * 2 + 0) & 0xf)) & 0xfff);
+			bytes[MES((i * 2 + 1) & 0xf)] = READ_MEM_U8(rsp->dmem, (begin + ((rel + i * 2 + 1) & 0xf)) & 0xfff);
+			vtoff = (vtoff + 1) & 7;
+		}
 	}
 
 	void RSP_STV(RSP::CPUState *rsp, unsigned rt, unsigned e, int offset, unsigned base)
 	{
 		TRACE_LS(STV);
-		if (e & 1)
-			return;
-		if (rt & 7)
-			return;
-		unsigned addr = (rsp->sr[base] + offset * 16) & 0xfff;
-		if (addr & 0xf)
-			return;
-
-		for (unsigned i = 0; i < 8; i++)
+		const uint32_t address = rsp->sr[base] + offset * 16;
+		const unsigned start = rt & ~7u;
+		unsigned element = (16 - (e & ~1u));
+		int base_idx = int(address & 7) - int(e & ~1u);
+		const uint32_t aligned = address & ~7u;
+		for (unsigned i = 0; i < 8; ++i)
 		{
-			WRITE_MEM_U16(rsp->dmem, addr + 2 * i, rsp->cp2.regs[rt + ((e / 2 + i) & 7)].e[i]);
+			const auto *bytes = reinterpret_cast<const uint8_t *>(rsp->cp2.regs[start + i].e);
+			for (unsigned k = 0; k < 2; ++k)
+			{
+				const unsigned idx = (base_idx + int(k)) & 0xf;
+				WRITE_MEM_U8(rsp->dmem, (aligned + idx) & 0xfff, bytes[MES((element + k) & 0xf)]);
+			}
+			base_idx += 2;
+			element += 2;
 		}
 	}
 }

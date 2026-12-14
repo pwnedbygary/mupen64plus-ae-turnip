@@ -172,7 +172,9 @@ skip `0xfff & 0xff8 = 0xff8` (4088); latched bank = DMEM (`0xfb0 & 0x1000 = 0`).
 ## 6. Deliberately unchanged behaviors and consequences
 
 1. `rsp_dma_write`, core `do_sp_dma`, CXD4, and all CPU-originated DMA: untouched
-   (plan constraint 8). D23 guards this.
+   in P01–P04 (plan constraint 8); D23 guarded this there. Later §9 makes
+   `rsp-parallel` `rsp_dma_write` strict too; core `do_sp_dma`, CXD4 and
+   CPU-originated DMA remain untouched.
 2. DDSTART9's block-boundary correction and all task/interrupt/yield scheduling:
    untouched.
 3. DRAM mask/backing, MTC0 register masking, RD_LEN poststate, SP_STATUS bits:
@@ -208,3 +210,26 @@ this ledger, not from production constants.
   Validation of the choice is native (P06), per the plan's first-run decision table.
 - P03 dependency: the corrected/legacy selector must be explicit DD runtime state,
   independent of logging (P03 owns the seam; P04 consumes it).
+
+
+## 9. Post-P04 change: hardware semantics unconditionally in `rsp-parallel`
+
+The libdragon homebrew game Junkrunner 64 (v3.2.1) exposed the legacy
+bank-crossing bug during normal gameplay: `rdpq_clear_z` issues a DMEM->RDRAM
+z-clear with a latched DMEM bank, and the legacy 13-bit walk pulled IMEM words
+into every other 4 KiB of the depth buffer.  The corrected path from §4 is now
+used unconditionally for both internal RSP DMA reads and writes, regardless of
+`DdRuntimePolicy`; `rsp_dma_write` is corrected alongside `rsp_dma_read` (no
+legacy prefix-clamp/13-bit walk, no trailing skip in the DRAM poststate).
+`tools/tests/rsp-dd-dma-transfer-test.cpp` drives the real policy seam both
+off and on and asserts the §4 hardware oracle in both modes, including the
+write path (D23b expects the no-trailing-skip poststate `0x5020`).
+
+A second root cause found in the same game is unrelated to DMA and documented
+in `mupen64plus-rsp-parallel/upstream/rsp/ls.cpp`: all implemented vector
+load/store ops now follow the pinned Ares byte/lane semantics, including the
+`SUV` element-field fix for tiny3d second-vertex colors and `LQV` with a
+non-zero element field used by libdragon's VADPCM audio mixer predictor matrix.
+The previous `LQV` implementation wrote past the vector register for `e != 0`,
+corrupting the adjacent register and garbling mixed audio.  Captured device PCM
+after the fix matches the reference MP3 decode at 40-62 dB SNR.
