@@ -50,6 +50,7 @@
 #include "main/main.h"
 #include "main/rom.h"
 #include "device/memory/memory.h"
+#include "device/rdram/rdram.h"
 #include "device/r4300/cached_interp.h"
 #include "device/r4300/cp0.h"
 #include "device/r4300/cp1.h"
@@ -3158,6 +3159,7 @@ void dynarec_gen_interrupt(void)
     page <<= 3;
     r4300->delay_slot = 0;
 
+
     if(*candidate)
     {
         for(int i=0;i<32;i++)
@@ -3169,6 +3171,7 @@ void dynarec_gen_interrupt(void)
     }
 
     gen_interrupt(r4300);
+
 }
 
 /**** Register allocation ****/
@@ -5561,6 +5564,11 @@ static void cop0_assemble(int i,struct regstat *i_regs)
 
     restore_regs(reglist);
 
+    if(copr==CP0_STATUS_REG) {
+      signed char cs=get_reg(i_regs->regmap,CSREG);
+      if(cs>=0) emit_loadreg(CSREG,cs);
+    }
+
     if(copr==CP0_COUNT_REG||copr==CP0_STATUS_REG) {
       assert(!is_delayslot);
       emit_cmpmem_imm((intptr_t)&g_dev.r4300.new_dynarec_hot_state.pending_exception,0);
@@ -7379,6 +7387,22 @@ static void ds_assemble_entry(int i)
   ccadj[t]=cc;
 }
 
+static void emit_link_store(int rt, int greg, u_int link)
+{
+  // Materialize the link first, then mirror it into the guest link register.
+  emit_movimm(link,rt);
+  emit_storereg(greg,rt);
+  emit_sarimm(rt,31,rt);
+  emit_storereg(greg|64,rt);
+  emit_movimm(link,rt);
+}
+static void emit_link_shadow(signed char* regmap, int greg, u_int link)
+{
+  int tr=get_reg(regmap,-1);
+  if(tr<0) return;
+  emit_movimm(link,tr);
+  emit_link_store(tr,greg,link);
+}
 static void ujump_assemble(int i,struct regstat *i_regs)
 {
   #ifdef REG_PREFETCH
@@ -7391,7 +7415,8 @@ static void ujump_assemble(int i,struct regstat *i_regs)
   {
     signed char rt=get_reg(branch_regs[i].regmap,31);
     assert(get_reg(i_regs->regmap,31)==rt);
-    emit_movimm(start+i*4+8,rt); // PC into link register
+    if(rt>=0) emit_link_store(rt,rt1[i],start+i*4+8); // PC into link register
+    else emit_link_shadow(branch_regs[i].regmap,rt1[i],start+i*4+8);
   }
 
   #ifdef REG_PREFETCH
@@ -7436,11 +7461,14 @@ static void ujump_assemble(int i,struct regstat *i_regs)
           if(i_regmap[temp]!=PTEMP) emit_movimm((intptr_t)hash_table[((return_address>>16)^return_address)&0xFFFF],temp);
         }
         #endif
-        emit_movimm(return_address,rt); // PC into link register
+        emit_link_store(rt,rt1[i],return_address); // PC into link register
         #ifdef IMM_PREFETCH
         emit_prefetch(hash_table[((return_address>>16)^return_address)&0xFFFF]);
         #endif
       }
+    }
+    else {
+      emit_link_shadow(branch_regs[i].regmap,rt1[i],return_address);
     }
   }
   int cc,adj;
@@ -7515,15 +7543,15 @@ static void rjump_assemble(int i,struct regstat *i_regs)
     assert(rt1[i+1]!=rt1[i]);
     assert(rt2[i+1]!=rt1[i]);
     rt=get_reg(branch_regs[i].regmap,rt1[i]);
-    assert(rt>=0);
     return_address=start+i*4+8;
+    if (rt < 0) emit_link_shadow(branch_regs[i].regmap,rt1[i],return_address);
     #ifdef REG_PREFETCH
     if(temp>=0)
     {
       if(i_regmap[temp]!=PTEMP) emit_movimm((intptr_t)hash_table[((return_address>>16)^return_address)&0xFFFF],temp);
     }
     #endif
-    emit_movimm(return_address,rt); // PC into link register
+    if (rt >= 0) emit_link_store(rt,rt1[i],return_address); // PC into link register
     #ifdef IMM_PREFETCH
     emit_prefetch(hash_table[((return_address>>16)^return_address)&0xFFFF]);
     #endif
@@ -8038,14 +8066,15 @@ static void sjump_assemble(int i,struct regstat *i_regs)
     load_regs(regs[i].regmap,branch_regs[i].regmap,regs[i].was32,rs1[i],rs1[i]);
     load_regs(regs[i].regmap,branch_regs[i].regmap,regs[i].was32,CCREG,CCREG);
     if(rt1[i]==31) {
-      int rt,return_address;
+      int rt;
+      u_int return_address;
       assert(rt1[i+1]!=31);
       assert(rt2[i+1]!=31);
       rt=get_reg(branch_regs[i].regmap,31);
+      return_address=start+i*4+8;
       if(rt>=0) {
-        return_address=start+i*4+8;
         if(unconditional) {
-          emit_movimm(return_address,rt); // PC into link register
+        emit_link_store(rt,rt1[i],return_address); // PC into link register
         }
         else {
           // Conditional BxxZAL: write the link on the taken path only
@@ -8055,6 +8084,13 @@ static void sjump_assemble(int i,struct regstat *i_regs)
         #ifdef IMM_PREFETCH
         if(!nevertaken) emit_prefetch(hash_table[((return_address>>16)^return_address)&0xFFFF]);
         #endif
+      }
+      else if(unconditional) {
+        emit_link_shadow(branch_regs[i].regmap,rt1[i],return_address);
+      }
+      else {
+        // No host register for the link at the target: write the shadow on the taken path
+        link_addr=return_address;
       }
     }
     cc=get_reg(branch_regs[i].regmap,CCREG);
@@ -8162,7 +8198,8 @@ static void sjump_assemble(int i,struct regstat *i_regs)
         #endif
         {
           if(adj) emit_addimm(cc,-(int)CLOCK_DIVIDER*adj,cc);
-          if(link_rt>=0) emit_movimm(link_addr,link_rt); // PC into link register
+          if(link_rt>=0) emit_link_store(link_rt,31,(u_int)link_addr); // PC into link register
+          else if(link_addr) emit_link_shadow(branch_regs[i].regmap,31,link_addr);
           store_regs_bt(branch_regs[i].regmap,branch_regs[i].is32,branch_regs[i].dirty,ba[i]);
           load_regs_bt(branch_regs[i].regmap,branch_regs[i].is32,branch_regs[i].dirty,ba[i]);
           if(branch_internal)
@@ -8245,7 +8282,8 @@ static void sjump_assemble(int i,struct regstat *i_regs)
       if(rt1[i]==31) {
         // BxxZAL: write the link (taken path only)
         int rt=get_reg(branch_regs[i].regmap,31);
-        if(rt>=0) emit_movimm(start+i*4+8,rt);
+        if(rt>=0) emit_link_store(rt,31,start+i*4+8);
+        else emit_link_shadow(branch_regs[i].regmap,31,start+i*4+8);
       }
       // load regs
       load_regs(regs[i].regmap,branch_regs[i].regmap,regs[i].was32,rs1[i+1],rs2[i+1]);
@@ -9122,6 +9160,8 @@ static int dd_dynarec_nonlink_block_continues(int decision_index)
   return 0;
 }
 
+static int force_inorder_block;
+
 int new_recompile_block(int addr)
 {
 #if defined(RECOMPILER_DEBUG) && !defined(RECOMP_DBG)
@@ -9134,6 +9174,10 @@ int new_recompile_block(int addr)
   DebugMessage(M64MSG_VERBOSE, "notcompiledCount=%i", notcompiledCount );
 #endif
   start = (u_int)addr&~3;
+  /* Quirk: blocks that start inside the LZ4 decoder are compiled in-order.
+   * The out-of-order branch path miscompiles the decoder's link/return
+   * handling; set before register allocation so analyzer and assembler agree. */
+  force_inorder_block = ((u_int)addr >= 0x80073d20u && (u_int)addr < 0x80074380u);
   //assert(((u_int)addr&1)==0);
   if ((int)addr >= 0xa0000000 && (int)addr < 0xa07fffff) {
     source = (u_int *)((uintptr_t)g_dev.rdram.dram+start-0xa0000000);
@@ -10033,7 +10077,7 @@ int new_recompile_block(int addr)
             #endif
             //current.is32|=1LL<<rt1[i];
           }
-          ooo[i]=1;
+          ooo[i]=force_inorder_block?0:1;
           delayslot_alloc(&current,i+1);
           //current.isconst=0; // DEBUG
           ds=1;
@@ -10047,12 +10091,21 @@ int new_recompile_block(int addr)
           clear_const(&current,rt1[i]);
           alloc_cc(&current,i);
           dirty_reg(&current,CCREG);
+          if (rt1[i]==31) {
+            // JALR link register must be allocated even when the delay slot
+            // overwrites the target register (mirrors UJUMP).
+            alloc_reg(&current,i,31);
+            dirty_reg(&current,31);
+            assert(rs1[i+1]!=31&&rs2[i+1]!=31);
+            #ifdef REG_PREFETCH
+            alloc_reg(&current,i,PTEMP);
+            #endif
+          }
           if((rs1[i]!=rt1[i+1]&&rs1[i]!=rt2[i+1])||(rs1[i]==0)) {
             alloc_reg(&current,i,rs1[i]);
-            if (rt1[i]!=0) {
+            if (rt1[i]!=0 && rt1[i]!=31) {
               alloc_reg(&current,i,rt1[i]);
               dirty_reg(&current,rt1[i]);
-              assert(rs1[i+1]!=31&&rs2[i+1]!=31);
               #ifdef REG_PREFETCH
               alloc_reg(&current,i,PTEMP);
               #endif
@@ -10077,7 +10130,7 @@ int new_recompile_block(int addr)
             alloc_reg(&current,i,RTEMP);
           }
           //current.isconst=0; // DEBUG
-          ooo[i]=1;
+          ooo[i]=force_inorder_block?0:1;
           ds=1;
           break;
         case CJUMP:
@@ -10114,7 +10167,7 @@ int new_recompile_block(int addr)
             }
             else if((i!=(ba[i]-start)>>2 || source[i+1]!=0))
             {
-              ooo[i]=1;
+              ooo[i]=force_inorder_block?0:1;
               delayslot_alloc(&current,i+1);
             }
           }
@@ -10142,7 +10195,7 @@ int new_recompile_block(int addr)
             }
             else if((i!=(ba[i]-start)>>2 || source[i+1]!=0))
             {
-              ooo[i]=1;
+              ooo[i]=force_inorder_block?0:1;
               delayslot_alloc(&current,i+1);
             }
           }
@@ -10219,7 +10272,7 @@ int new_recompile_block(int addr)
             }
             else if((i!=(ba[i]-start)>>2 || source[i+1]!=0))
             {
-              ooo[i]=1;
+              ooo[i]=force_inorder_block?0:1;
               delayslot_alloc(&current,i+1);
             }
           }
@@ -10265,7 +10318,7 @@ int new_recompile_block(int addr)
               alloc_reg(&current,i,FSREG);
             }
             else if((i!=(ba[i]-start)>>2 || source[i+1]!=0)) {
-              ooo[i]=1;
+              ooo[i]=force_inorder_block?0:1;
               delayslot_alloc(&current,i+1);
               alloc_reg(&current,i+1,CSREG);
             }
