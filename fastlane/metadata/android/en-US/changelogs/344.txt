@@ -1,0 +1,3 @@
+* Fix Junkrunner 64 boot, RSP queue, graphics, audio and cutscene flicker on Turnip
+* Improve Parallel RDP Turnip rendering and synchronous RDP default
+* Verify Junkrunner 64 v3.2.1 at 60 FPS on Retroid Pocket 6

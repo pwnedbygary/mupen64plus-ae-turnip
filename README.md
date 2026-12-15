@@ -14,14 +14,14 @@
 
 ---
 
-## What's New in v343
+## What's New in v344
 
-- **Updated video plugins** — GLideN64 is now the October 2026 upstream (was June 2022), Angrylion-Plus the January 2025 upstream (was January 2021), and Rice the December 2026 upstream (was November 2019). The fork's build patches are kept: FreeType and libpng build from source, and zstd 1.5.7 is vendored for GLideN64's new texture-cache compression.
-- **Parallel is unchanged** — its wrapper already carried the final upstream commit, and the custom scanout-fence and pipeline-cache patches are intact. On Adreno, Parallel needs a custom Turnip driver; the system driver freezes at the boot logo (pre-existing, not caused by this release).
-- **Glide64mk2** is already at its last upstream commit; **gln64** has no upstream.
-- **Update check** — version code **343**, with version name **3.0.343** plus the build commit hash, so v342 installs are offered v343.
+- **Junkrunner 64 fixed** — boots and plays its libdragon/tiny3d homebrew engine cleanly: MI repeat-mode fill, RSP queue/SINT, dynarec link and nested-exception fixes, depth/neon/audio RSP fixes, Turnip small-type shader workaround, linear VI scanout for text-box flicker, and synchronous RDP default for bed-cutscene geometry.
+- **Verified on Retroid Pocket 6** — Junkrunner 64 v3.2.1 at 60 FPS through the Argosy/RomM download-and-launch flow with no flicker or crashes.
+- **Parallel on Adreno** — still needs a custom Turnip driver; the system driver freezes at the boot logo (pre-existing).
+- **Update check** — version code **344**, with version name **3.0.344** plus the build commit hash, so v343 installs are offered v344.
 
-[Download v343](https://github.com/pwnedbygary/mupen64plus-ae-turnip/releases/tag/v343) · [Full release notes](docs/RELEASE_V343.md) · [v342 release notes](docs/RELEASE_V342.md)
+[Download v344](https://github.com/pwnedbygary/mupen64plus-ae-turnip/releases/tag/v344) · [Full release notes](docs/RELEASE_V344.md) · [v343 release notes](docs/RELEASE_V343.md)
 
 ## Screenshots
 
@@ -48,7 +48,7 @@
 
 This configuration applies to the English translation; it is not a claim of compatibility with every cartridge, disk, or IPL combination.
 
-**Installation and saves:** the signed release keeps the existing release package and signing identity, so it can update the earlier signed release without uninstalling. It does not replace the separate `.debug` beta or automatically transfer its private saves. Keep backups: full-restart persistence, custom-track saves, and writable-cart persistence have not been re-tested on the current binary. The checks made for v343, on debug builds, an emulator and one physical handheld, are listed under "Verification" in its [release notes](docs/RELEASE_V343.md#verification); they do not cover the N64DD and Expansion Kit save paths.
+**Installation and saves:** the signed release keeps the existing release package and signing identity, so it can update the earlier signed release without uninstalling. It does not replace the separate `.debug` beta or automatically transfer its private saves. Keep backups: full-restart persistence, custom-track saves, and writable-cart persistence have not been re-tested on the current binary. The checks made for v344, on debug builds and one physical handheld, are listed under "Verification" in its [release notes](docs/RELEASE_V344.md#verification); they do not cover the N64DD and Expansion Kit save paths.
 On a Retroid Pocket 6, a debug build of v340 ran a game with GLideN64, Rice and Glide64mk2, saved a screenshot, played sound in every audio mode tried and made a netplay code through NAT-PMP; netplay between two devices, a router's UPnP path and hi-res texture packs were not checked.
 
 ### How the EK Cart Hack saves with WritableROM
@@ -123,7 +123,7 @@ The custom driver applies to the **Parallel** plugin (the Vulkan renderer). If t
 
 | Build Type | Link |
 | :--- | :--- |
-| **Latest Signed Release — v343** | [Download v343](https://github.com/pwnedbygary/mupen64plus-ae-turnip/releases/tag/v343) |
+| **Latest Signed Release — v344** | [Download v344](https://github.com/pwnedbygary/mupen64plus-ae-turnip/releases/tag/v344) |
 | **Nightly CI Builds** | [![Build Status][Build]][Actions] |
 
 [Actions]: https://github.com/pwnedbygary/mupen64plus-ae-turnip/actions/workflows/build.yml
