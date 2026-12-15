@@ -635,7 +635,7 @@ public class GameActivity extends AppCompatActivity implements PromptConfirmList
 
             int fps;
             if ( mCoreFragment.getCurrentSpeed() == CoreFragment.BASELINE_SPEED) {
-                fps = Math.min((int)shaderFps, newValue);
+                fps = Math.min(Math.round(shaderFps), newValue);
             } else {
                 fps = newValue;
             }

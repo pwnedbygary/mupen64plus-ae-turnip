@@ -117,7 +117,16 @@ void write_dpc_regs(void* opaque, uint32_t address, uint32_t value, uint32_t mas
         unprotect_framebuffers(&dp->fb);
         gfx.processRDPList();
         protect_framebuffers(&dp->fb);
-        signal_rcp_interrupt(dp->mi, MI_INTR_DP);
+        /* MI_INTR_DP means "SYNC_FULL finished" on real hardware (and to
+         * libdragon, whose RSP overlay sets SP_STATUS_SIG1 /
+         * SP_STATUS_SIG_RDPSYNCFULL when it schedules a SYNC_FULL). A plain
+         * non-SYNC_FULL list must not raise a DP interrupt: doing so leaves a
+         * stale MI_INTR_DP pending that fires as soon as rdpq_init enables the
+         * DP interrupt mask, making libdragon's handler assert because SIG1 is
+         * clear. RSP-kicked lists already get their SYNC_FULL completion
+         * signalled by the graphics plugin. */
+        if (dp->sp->regs[SP_STATUS_REG] & SP_STATUS_SIG1)
+            signal_rcp_interrupt(dp->mi, MI_INTR_DP);
         break;
     }
 }

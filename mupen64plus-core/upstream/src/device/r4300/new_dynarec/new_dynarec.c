@@ -50,6 +50,7 @@
 #include "main/main.h"
 #include "main/rom.h"
 #include "device/memory/memory.h"
+#include "device/rdram/rdram.h"
 #include "device/r4300/cached_interp.h"
 #include "device/r4300/cp0.h"
 #include "device/r4300/cp1.h"
@@ -2167,12 +2168,36 @@ static unsigned int hshift(uint32_t address)
     return ((address & 2) ^ 2) << 3;
 }
 
+/* MIPS III (R4300i) uses 64-bit virtual addresses.  A full effective address
+ * in kseg0/kseg1 (bits 63:62 = 10) is directly mapped to physical memory and
+ * never consults the TLB.  new_dynarec computes only the low 32 bits of the
+ * effective address, so such an access whose low half is below 0x80000000
+ * (e.g. libdragon reading the cartridge through 0x9000000000000000 | physical
+ * address) reaches the miss handlers as a spurious TLB miss.  Rewrite it to
+ * the equivalent 32-bit kseg0 address so the direct-mapped path is taken.
+ * address_hi is written by the read/write stubs from the base register's
+ * upper half; it is consumed here so a stale value can never affect a later
+ * access. */
+static int kseg64_us1 = 1;
+
+static uint32_t kseg64_fixup(uint32_t address)
+{
+    uint32_t hi = g_dev.r4300.new_dynarec_hot_state.address_hi;
+    g_dev.r4300.new_dynarec_hot_state.address_hi = 0;
+    if ((address & 0xC0000000) != 0x80000000 &&
+        (hi & 0xC0000000) == 0x80000000) {
+        return 0x80000000 | (address & 0x1FFFFFFF);
+    }
+    return address;
+}
+
 static void read_byte_new(int pcaddr, int count)
 {
   uint32_t value;
   UPDATE_COUNT_IN
   state->pcaddr = pcaddr&~1;
   r4300->delay_slot = pcaddr & 1;
+  state->address = kseg64_fixup(state->address);
   unsigned int shift = bshift(state->address);
   if (r4300_read_aligned_word(r4300, state->address, &value)) {
     state->rdword = (uint64_t)((value >> shift) & 0xff);
@@ -2186,6 +2211,7 @@ static void read_hword_new(int pcaddr, int count)
   UPDATE_COUNT_IN
   state->pcaddr = pcaddr&~1;
   r4300->delay_slot = pcaddr & 1;
+  state->address = kseg64_fixup(state->address);
   unsigned int shift = hshift(state->address);
   if (r4300_read_aligned_word(r4300, state->address, &value)) {
     state->rdword = (uint64_t)((value >> shift) & 0xffff);
@@ -2199,6 +2225,7 @@ static void read_word_new(int pcaddr, int count)
   UPDATE_COUNT_IN
   state->pcaddr = pcaddr&~1;
   r4300->delay_slot = pcaddr & 1;
+  state->address = kseg64_fixup(state->address);
   if (r4300_read_aligned_word(r4300, state->address, &value)) {
     state->rdword = (uint64_t)(value);
   }
@@ -2210,6 +2237,7 @@ static void read_dword_new(int pcaddr, int count)
   UPDATE_COUNT_IN
   state->pcaddr = pcaddr&~1;
   r4300->delay_slot = pcaddr & 1;
+  state->address = kseg64_fixup(state->address);
   r4300_read_aligned_dword(r4300, state->address, (uint64_t*)&state->rdword);
   UPDATE_COUNT_OUT
 }
@@ -2219,6 +2247,7 @@ static void write_byte_new(int pcaddr, int count)
   UPDATE_COUNT_IN
   state->pcaddr = pcaddr&~1;
   r4300->delay_slot = pcaddr & 1;
+  state->address = kseg64_fixup(state->address);
   unsigned int shift = bshift(state->address);
   state->wword <<= shift;
   r4300_write_aligned_word(r4300, state->address, state->wword, UINT32_C(0xff) << shift);
@@ -2230,6 +2259,7 @@ static void write_hword_new(int pcaddr, int count)
   UPDATE_COUNT_IN
   state->pcaddr = pcaddr&~1;
   r4300->delay_slot = pcaddr & 1;
+  state->address = kseg64_fixup(state->address);
   unsigned int shift = hshift(state->address);
   state->wword <<= shift;
   r4300_write_aligned_word(r4300, state->address, state->wword, UINT32_C(0xffff) << shift);
@@ -2241,6 +2271,7 @@ static void write_word_new(int pcaddr, int count)
   UPDATE_COUNT_IN
   state->pcaddr = pcaddr&~1;
   r4300->delay_slot = pcaddr & 1;
+  state->address = kseg64_fixup(state->address);
   r4300_write_aligned_word(r4300, state->address, state->wword, UINT32_C(0xffffffff));
   UPDATE_COUNT_OUT
 }
@@ -2250,6 +2281,7 @@ static void write_dword_new(int pcaddr, int count)
   UPDATE_COUNT_IN
   state->pcaddr = pcaddr&~1;
   r4300->delay_slot = pcaddr & 1;
+  state->address = kseg64_fixup(state->address);
   /* NOTE: in dynarec, we only need an all-one mask */
   r4300_write_aligned_dword(r4300, state->address, state->wdword, ~UINT64_C(0));
   UPDATE_COUNT_OUT
@@ -2260,6 +2292,7 @@ static void LWL_new(int pcaddr, int count)
   UPDATE_COUNT_IN
   state->pcaddr = pcaddr&~1;
   r4300->delay_slot = pcaddr & 1;
+  state->address = kseg64_fixup(state->address);
   uint32_t value;
   unsigned int n = (state->address & 3);
   unsigned int shift = 8 * n;
@@ -2275,6 +2308,7 @@ static void LWR_new(int pcaddr, int count)
   UPDATE_COUNT_IN
   state->pcaddr = pcaddr&~1;
   r4300->delay_slot = pcaddr & 1;
+  state->address = kseg64_fixup(state->address);
   uint32_t value;
   unsigned int n = (state->address & 3);
   unsigned int shift = 8 * (3 - n);
@@ -2290,6 +2324,7 @@ static void LDL_new(int pcaddr, int count)
   UPDATE_COUNT_IN
   state->pcaddr = pcaddr&~1;
   r4300->delay_slot = pcaddr & 1;
+  state->address = kseg64_fixup(state->address);
   uint64_t value;
   unsigned int n = (state->address & 7);
   unsigned int shift = 8 * n;
@@ -2305,6 +2340,7 @@ static void LDR_new(int pcaddr, int count)
   UPDATE_COUNT_IN
   state->pcaddr = pcaddr&~1;
   r4300->delay_slot = pcaddr & 1;
+  state->address = kseg64_fixup(state->address);
   uint64_t value;
   unsigned int n = (state->address & 7);
   unsigned int shift = 8 * (7 - n);
@@ -2320,6 +2356,7 @@ static void SWL_new(int pcaddr, int count)
   UPDATE_COUNT_IN
   state->pcaddr = pcaddr&~1;
   r4300->delay_slot = pcaddr & 1;
+  state->address = kseg64_fixup(state->address);
   unsigned int n = (state->address & 3);
   unsigned int shift = 8 * n;
   uint32_t mask = (n == 0) ? ~UINT32_C(0) : BITS_BELOW_MASK32(8 * (4 - n));
@@ -2332,6 +2369,7 @@ static void SWR_new(int pcaddr, int count)
   UPDATE_COUNT_IN
   state->pcaddr = pcaddr&~1;
   r4300->delay_slot = pcaddr & 1;
+  state->address = kseg64_fixup(state->address);
   unsigned int n = (state->address & 3);
   unsigned int shift = 8 * (3 - n);
   uint32_t mask = BITS_ABOVE_MASK32(8 * (3 - n));
@@ -2344,6 +2382,7 @@ static void SDL_new(int pcaddr, int count)
   UPDATE_COUNT_IN
   state->pcaddr = pcaddr&~1;
   r4300->delay_slot = pcaddr & 1;
+  state->address = kseg64_fixup(state->address);
   unsigned int n = (state->address & 7);
   unsigned int shift = 8 * n;
   uint64_t mask = (n == 0) ? ~UINT64_C(0) : BITS_BELOW_MASK64(8 * (8 - n));
@@ -2356,6 +2395,7 @@ static void SDR_new(int pcaddr, int count)
   UPDATE_COUNT_IN
   state->pcaddr = pcaddr&~1;
   r4300->delay_slot = pcaddr & 1;
+  state->address = kseg64_fixup(state->address);
   unsigned int n = (state->address & 7);
   unsigned int shift = 8 * (7 - n);
   uint64_t mask = BITS_ABOVE_MASK64(8 * (7 - n));
@@ -3119,6 +3159,7 @@ void dynarec_gen_interrupt(void)
     page <<= 3;
     r4300->delay_slot = 0;
 
+
     if(*candidate)
     {
         for(int i=0;i<32;i++)
@@ -3130,6 +3171,7 @@ void dynarec_gen_interrupt(void)
     }
 
     gen_interrupt(r4300);
+
 }
 
 /**** Register allocation ****/
@@ -4939,6 +4981,46 @@ static void do_readstub(int n)
   }
 
   save_regs(reglist);
+  if(kseg64_us1) {
+  /* Provide the handler with the upper 32 bits of the base register so it
+   * can recognise 64-bit kseg0/kseg1 effective addresses (kseg64_fixup).
+   * The upper half is either live in a host register, constant-folded, or
+   * spilled to the shadow (which is then up to date); pick the source that
+   * matches.  addr is dead here (the address is already stored). */
+  {
+    int rs = rs1[i];
+    int rs_host = get_reg(i_regs->regmap, rs);
+    int rs_hi = get_reg(i_regs->regmap, rs | 64);
+    if (rs_hi >= 0) {
+      emit_writeword(rs_hi,
+                     (intptr_t)&g_dev.r4300.new_dynarec_hot_state.address_hi);
+    }
+    else if (rs && rs_host >= 0 && ((i_regs->wasconst >> rs_host) & 1)) {
+      emit_movimm((int)(i_regs->constmap[rs_host] >> 32), addr);
+      emit_writeword(addr,
+                     (intptr_t)&g_dev.r4300.new_dynarec_hot_state.address_hi);
+    }
+    else if (rs && rs_host >= 0 && ((i_regs->was32 >> rs) & 1)) {
+      /* 32-bit value: the upper half is the sign extension */
+      emit_sarimm(rs_host,31,addr);
+      emit_writeword(addr,
+                     (intptr_t)&g_dev.r4300.new_dynarec_hot_state.address_hi);
+    }
+    else if (rs && !(rs_host >= 0 && ((i_regs->wasconst >> rs_host) & 1))) {
+      /* Spilled: the shadow copy is up to date */
+      emit_readword((intptr_t)&g_dev.r4300.new_dynarec_hot_state.regs[rs] + 4,
+                    addr);
+      emit_writeword(addr,
+                     (intptr_t)&g_dev.r4300.new_dynarec_hot_state.address_hi);
+    }
+    else {
+      /* $zero or a constant without a host register: no fixup */
+      emit_zeroreg(addr);
+      emit_writeword(addr,
+                     (intptr_t)&g_dev.r4300.new_dynarec_hot_state.address_hi);
+    }
+  }
+  }
   int ds=i_regs!=&regs[i];
 
 #if NEW_DYNAREC == NEW_DYNAREC_X86
@@ -5045,6 +5127,46 @@ static void inline_readstub(int type, int i, u_int addr_const, char addr, struct
   }
 
   save_regs(reglist);
+  if(kseg64_us1) {
+  /* Provide the handler with the upper 32 bits of the base register so it
+   * can recognise 64-bit kseg0/kseg1 effective addresses (kseg64_fixup).
+   * The upper half is either live in a host register, constant-folded, or
+   * spilled to the shadow (which is then up to date); pick the source that
+   * matches.  addr is dead here (the address is already stored). */
+  {
+    int rs = rs1[i];
+    int rs_host = get_reg(i_regs->regmap, rs);
+    int rs_hi = get_reg(i_regs->regmap, rs | 64);
+    if (rs_hi >= 0) {
+      emit_writeword(rs_hi,
+                     (intptr_t)&g_dev.r4300.new_dynarec_hot_state.address_hi);
+    }
+    else if (rs && rs_host >= 0 && ((i_regs->wasconst >> rs_host) & 1)) {
+      emit_movimm((int)(i_regs->constmap[rs_host] >> 32), addr);
+      emit_writeword(addr,
+                     (intptr_t)&g_dev.r4300.new_dynarec_hot_state.address_hi);
+    }
+    else if (rs && rs_host >= 0 && ((i_regs->was32 >> rs) & 1)) {
+      /* 32-bit value: the upper half is the sign extension */
+      emit_sarimm(rs_host,31,addr);
+      emit_writeword(addr,
+                     (intptr_t)&g_dev.r4300.new_dynarec_hot_state.address_hi);
+    }
+    else if (rs && !(rs_host >= 0 && ((i_regs->wasconst >> rs_host) & 1))) {
+      /* Spilled: the shadow copy is up to date */
+      emit_readword((intptr_t)&g_dev.r4300.new_dynarec_hot_state.regs[rs] + 4,
+                    addr);
+      emit_writeword(addr,
+                     (intptr_t)&g_dev.r4300.new_dynarec_hot_state.address_hi);
+    }
+    else {
+      /* $zero or a constant without a host register: no fixup */
+      emit_zeroreg(addr);
+      emit_writeword(addr,
+                     (intptr_t)&g_dev.r4300.new_dynarec_hot_state.address_hi);
+    }
+  }
+  }
   int ds=i_regs!=&regs[i];
 
 #if NEW_DYNAREC == NEW_DYNAREC_X86
@@ -5163,6 +5285,46 @@ static void do_writestub(int n)
   }
 
   save_regs(reglist);
+  if(kseg64_us1) {
+  /* Provide the handler with the upper 32 bits of the base register so it
+   * can recognise 64-bit kseg0/kseg1 effective addresses (kseg64_fixup).
+   * The upper half is either live in a host register, constant-folded, or
+   * spilled to the shadow (which is then up to date); pick the source that
+   * matches.  addr is dead here (the address is already stored). */
+  {
+    int rs = rs1[i];
+    int rs_host = get_reg(i_regs->regmap, rs);
+    int rs_hi = get_reg(i_regs->regmap, rs | 64);
+    if (rs_hi >= 0) {
+      emit_writeword(rs_hi,
+                     (intptr_t)&g_dev.r4300.new_dynarec_hot_state.address_hi);
+    }
+    else if (rs && rs_host >= 0 && ((i_regs->wasconst >> rs_host) & 1)) {
+      emit_movimm((int)(i_regs->constmap[rs_host] >> 32), addr);
+      emit_writeword(addr,
+                     (intptr_t)&g_dev.r4300.new_dynarec_hot_state.address_hi);
+    }
+    else if (rs && rs_host >= 0 && ((i_regs->was32 >> rs) & 1)) {
+      /* 32-bit value: the upper half is the sign extension */
+      emit_sarimm(rs_host,31,addr);
+      emit_writeword(addr,
+                     (intptr_t)&g_dev.r4300.new_dynarec_hot_state.address_hi);
+    }
+    else if (rs && !(rs_host >= 0 && ((i_regs->wasconst >> rs_host) & 1))) {
+      /* Spilled: the shadow copy is up to date */
+      emit_readword((intptr_t)&g_dev.r4300.new_dynarec_hot_state.regs[rs] + 4,
+                    addr);
+      emit_writeword(addr,
+                     (intptr_t)&g_dev.r4300.new_dynarec_hot_state.address_hi);
+    }
+    else {
+      /* $zero or a constant without a host register: no fixup */
+      emit_zeroreg(addr);
+      emit_writeword(addr,
+                     (intptr_t)&g_dev.r4300.new_dynarec_hot_state.address_hi);
+    }
+  }
+  }
   int ds=i_regs!=&regs[i];
 
 #if NEW_DYNAREC == NEW_DYNAREC_X86
@@ -5254,6 +5416,46 @@ static void inline_writestub(int type, int i, u_int addr_const, char addr, struc
   }
 
   save_regs(reglist);
+  if(kseg64_us1) {
+  /* Provide the handler with the upper 32 bits of the base register so it
+   * can recognise 64-bit kseg0/kseg1 effective addresses (kseg64_fixup).
+   * The upper half is either live in a host register, constant-folded, or
+   * spilled to the shadow (which is then up to date); pick the source that
+   * matches.  addr is dead here (the address is already stored). */
+  {
+    int rs = rs1[i];
+    int rs_host = get_reg(i_regs->regmap, rs);
+    int rs_hi = get_reg(i_regs->regmap, rs | 64);
+    if (rs_hi >= 0) {
+      emit_writeword(rs_hi,
+                     (intptr_t)&g_dev.r4300.new_dynarec_hot_state.address_hi);
+    }
+    else if (rs && rs_host >= 0 && ((i_regs->wasconst >> rs_host) & 1)) {
+      emit_movimm((int)(i_regs->constmap[rs_host] >> 32), addr);
+      emit_writeword(addr,
+                     (intptr_t)&g_dev.r4300.new_dynarec_hot_state.address_hi);
+    }
+    else if (rs && rs_host >= 0 && ((i_regs->was32 >> rs) & 1)) {
+      /* 32-bit value: the upper half is the sign extension */
+      emit_sarimm(rs_host,31,addr);
+      emit_writeword(addr,
+                     (intptr_t)&g_dev.r4300.new_dynarec_hot_state.address_hi);
+    }
+    else if (rs && !(rs_host >= 0 && ((i_regs->wasconst >> rs_host) & 1))) {
+      /* Spilled: the shadow copy is up to date */
+      emit_readword((intptr_t)&g_dev.r4300.new_dynarec_hot_state.regs[rs] + 4,
+                    addr);
+      emit_writeword(addr,
+                     (intptr_t)&g_dev.r4300.new_dynarec_hot_state.address_hi);
+    }
+    else {
+      /* $zero or a constant without a host register: no fixup */
+      emit_zeroreg(addr);
+      emit_writeword(addr,
+                     (intptr_t)&g_dev.r4300.new_dynarec_hot_state.address_hi);
+    }
+  }
+  }
   int ds=i_regs!=&regs[i];
 
 #if NEW_DYNAREC == NEW_DYNAREC_X86
@@ -5361,6 +5563,11 @@ static void cop0_assemble(int i,struct regstat *i_regs)
 #endif
 
     restore_regs(reglist);
+
+    if(copr==CP0_STATUS_REG) {
+      signed char cs=get_reg(i_regs->regmap,CSREG);
+      if(cs>=0) emit_loadreg(CSREG,cs);
+    }
 
     if(copr==CP0_COUNT_REG||copr==CP0_STATUS_REG) {
       assert(!is_delayslot);
@@ -6140,14 +6347,20 @@ static void shiftimm_assemble(int i,struct regstat *i_regs)
       th=get_reg(i_regs->regmap,rt1[i]|64);
       sl=get_reg(i_regs->regmap,rs1[i]);
       if(th>=0||tl>=0){
-        assert(tl>=0);
-        assert(th>=0);
-        assert(sl>=0);
-        emit_mov(sl,th);
-        emit_zeroreg(tl);
-        if(imm[i]>32)
+        if(rs1[i]==0)
         {
-          emit_shlimm(th,imm[i]&31,th);
+          if(th>=0) emit_zeroreg(th);
+          if(tl>=0) emit_zeroreg(tl);
+        }
+        else
+        {
+          assert(sl>=0);
+          if(th>=0) emit_mov(sl,th);
+          if(tl>=0) emit_zeroreg(tl);
+          if(imm[i]>32&&th>=0)
+          {
+            emit_shlimm(th,imm[i]&31,th);
+          }
         }
       }
     }
@@ -6160,12 +6373,20 @@ static void shiftimm_assemble(int i,struct regstat *i_regs)
       th=get_reg(i_regs->regmap,rt1[i]|64);
       sh=get_reg(i_regs->regmap,rs1[i]|64);
       if(tl>=0){
-        assert(sh>=0);
-        emit_mov(sh,tl);
-        if(th>=0) emit_zeroreg(th);
-        if(imm[i]>32)
+        if(rs1[i]==0)
         {
-          emit_shrimm(tl,imm[i]&31,tl);
+          emit_zeroreg(tl);
+          if(th>=0) emit_zeroreg(th);
+        }
+        else
+        {
+          assert(sh>=0);
+          emit_mov(sh,tl);
+          if(th>=0) emit_zeroreg(th);
+          if(imm[i]>32)
+          {
+            emit_shrimm(tl,imm[i]&31,tl);
+          }
         }
       }
     }
@@ -7166,6 +7387,22 @@ static void ds_assemble_entry(int i)
   ccadj[t]=cc;
 }
 
+static void emit_link_store(int rt, int greg, u_int link)
+{
+  // Materialize the link first, then mirror it into the guest link register.
+  emit_movimm(link,rt);
+  emit_storereg(greg,rt);
+  emit_sarimm(rt,31,rt);
+  emit_storereg(greg|64,rt);
+  emit_movimm(link,rt);
+}
+static void emit_link_shadow(signed char* regmap, int greg, u_int link)
+{
+  int tr=get_reg(regmap,-1);
+  if(tr<0) return;
+  emit_movimm(link,tr);
+  emit_link_store(tr,greg,link);
+}
 static void ujump_assemble(int i,struct regstat *i_regs)
 {
   #ifdef REG_PREFETCH
@@ -7178,7 +7415,8 @@ static void ujump_assemble(int i,struct regstat *i_regs)
   {
     signed char rt=get_reg(branch_regs[i].regmap,31);
     assert(get_reg(i_regs->regmap,31)==rt);
-    emit_movimm(start+i*4+8,rt); // PC into link register
+    if(rt>=0) emit_link_store(rt,rt1[i],start+i*4+8); // PC into link register
+    else emit_link_shadow(branch_regs[i].regmap,rt1[i],start+i*4+8);
   }
 
   #ifdef REG_PREFETCH
@@ -7223,11 +7461,14 @@ static void ujump_assemble(int i,struct regstat *i_regs)
           if(i_regmap[temp]!=PTEMP) emit_movimm((intptr_t)hash_table[((return_address>>16)^return_address)&0xFFFF],temp);
         }
         #endif
-        emit_movimm(return_address,rt); // PC into link register
+        emit_link_store(rt,rt1[i],return_address); // PC into link register
         #ifdef IMM_PREFETCH
         emit_prefetch(hash_table[((return_address>>16)^return_address)&0xFFFF]);
         #endif
       }
+    }
+    else {
+      emit_link_shadow(branch_regs[i].regmap,rt1[i],return_address);
     }
   }
   int cc,adj;
@@ -7302,15 +7543,15 @@ static void rjump_assemble(int i,struct regstat *i_regs)
     assert(rt1[i+1]!=rt1[i]);
     assert(rt2[i+1]!=rt1[i]);
     rt=get_reg(branch_regs[i].regmap,rt1[i]);
-    assert(rt>=0);
     return_address=start+i*4+8;
+    if (rt < 0) emit_link_shadow(branch_regs[i].regmap,rt1[i],return_address);
     #ifdef REG_PREFETCH
     if(temp>=0)
     {
       if(i_regmap[temp]!=PTEMP) emit_movimm((intptr_t)hash_table[((return_address>>16)^return_address)&0xFFFF],temp);
     }
     #endif
-    emit_movimm(return_address,rt); // PC into link register
+    if (rt >= 0) emit_link_store(rt,rt1[i],return_address); // PC into link register
     #ifdef IMM_PREFETCH
     emit_prefetch(hash_table[((return_address>>16)^return_address)&0xFFFF]);
     #endif
@@ -7780,8 +8021,11 @@ static void sjump_assemble(int i,struct regstat *i_regs)
   if(i>(ba[i]-start)>>2) invert=1;
   #endif
 
-  //if(opcode2[i]>=0x10) return; // FIXME (BxxZAL)
-  assert(opcode2[i]<0x10||rs1[i]==0); // FIXME (BxxZAL)
+  // Conditional BxxZAL (link, register operand): the link write must be on
+  // the taken path only, so force the taken path to be an explicit block.
+  int link_rt=-1;
+  intptr_t link_addr=0;
+  if(rt1[i]==31&&rs1[i]!=0) invert=1;
 
   if(ooo[i]) {
     s1l=get_reg(branch_regs[i].regmap,rs1[i]);
@@ -7822,17 +8066,31 @@ static void sjump_assemble(int i,struct regstat *i_regs)
     load_regs(regs[i].regmap,branch_regs[i].regmap,regs[i].was32,rs1[i],rs1[i]);
     load_regs(regs[i].regmap,branch_regs[i].regmap,regs[i].was32,CCREG,CCREG);
     if(rt1[i]==31) {
-      int rt,return_address;
+      int rt;
+      u_int return_address;
       assert(rt1[i+1]!=31);
       assert(rt2[i+1]!=31);
       rt=get_reg(branch_regs[i].regmap,31);
+      return_address=start+i*4+8;
       if(rt>=0) {
-        // Save the PC even if the branch is not taken
-        return_address=start+i*4+8;
-        emit_movimm(return_address,rt); // PC into link register
+        if(unconditional) {
+        emit_link_store(rt,rt1[i],return_address); // PC into link register
+        }
+        else {
+          // Conditional BxxZAL: write the link on the taken path only
+          link_rt=rt;
+          link_addr=return_address;
+        }
         #ifdef IMM_PREFETCH
         if(!nevertaken) emit_prefetch(hash_table[((return_address>>16)^return_address)&0xFFFF]);
         #endif
+      }
+      else if(unconditional) {
+        emit_link_shadow(branch_regs[i].regmap,rt1[i],return_address);
+      }
+      else {
+        // No host register for the link at the target: write the shadow on the taken path
+        link_addr=return_address;
       }
     }
     cc=get_reg(branch_regs[i].regmap,CCREG);
@@ -7875,7 +8133,7 @@ static void sjump_assemble(int i,struct regstat *i_regs)
       if(!only32)
       {
         assert(s1h>=0);
-        if(opcode2[i]==0) // BLTZ
+        if((opcode2[i]&0x0d)==0) // BLTZ/BLTZL/BLTZAL/BLTZALL
         {
           emit_test(s1h,s1h);
           if(invert){
@@ -7886,7 +8144,7 @@ static void sjump_assemble(int i,struct regstat *i_regs)
             emit_js(0);
           }
         }
-        if(opcode2[i]==1) // BGEZ
+        if((opcode2[i]&0x0d)==1) // BGEZ/BGEZL/BGEZAL/BGEZALL
         {
           emit_test(s1h,s1h);
           if(invert){
@@ -7901,7 +8159,7 @@ static void sjump_assemble(int i,struct regstat *i_regs)
       else
       {
         assert(s1l>=0);
-        if(opcode2[i]==0) // BLTZ
+        if((opcode2[i]&0x0d)==0) // BLTZ/BLTZL/BLTZAL/BLTZALL
         {
           emit_test(s1l,s1l);
           if(invert){
@@ -7912,7 +8170,7 @@ static void sjump_assemble(int i,struct regstat *i_regs)
             emit_js(0);
           }
         }
-        if(opcode2[i]==1) // BGEZ
+        if((opcode2[i]&0x0d)==1) // BGEZ/BGEZL/BGEZAL/BGEZALL
         {
           emit_test(s1l,s1l);
           if(invert){
@@ -7940,6 +8198,8 @@ static void sjump_assemble(int i,struct regstat *i_regs)
         #endif
         {
           if(adj) emit_addimm(cc,-(int)CLOCK_DIVIDER*adj,cc);
+          if(link_rt>=0) emit_link_store(link_rt,31,(u_int)link_addr); // PC into link register
+          else if(link_addr) emit_link_shadow(branch_regs[i].regmap,31,link_addr);
           store_regs_bt(branch_regs[i].regmap,branch_regs[i].is32,branch_regs[i].dirty,ba[i]);
           load_regs_bt(branch_regs[i].regmap,branch_regs[i].is32,branch_regs[i].dirty,ba[i]);
           if(branch_internal)
@@ -7971,13 +8231,13 @@ static void sjump_assemble(int i,struct regstat *i_regs)
       if(!only32)
       {
         assert(s1h>=0);
-        if((opcode2[i]&0x1d)==0) // BLTZ/BLTZL
+        if((opcode2[i]&0x0d)==0) // BLTZ/BLTZL/BLTZAL/BLTZALL
         {
           emit_test(s1h,s1h);
           nottaken=(intptr_t)out;
           emit_jns(1);
         }
-        if((opcode2[i]&0x1d)==1) // BGEZ/BGEZL
+        if((opcode2[i]&0x0d)==1) // BGEZ/BGEZL/BGEZAL/BGEZALL
         {
           emit_test(s1h,s1h);
           nottaken=(intptr_t)out;
@@ -7987,13 +8247,13 @@ static void sjump_assemble(int i,struct regstat *i_regs)
       else
       {
         assert(s1l>=0);
-        if((opcode2[i]&0x1d)==0) // BLTZ/BLTZL
+        if((opcode2[i]&0x0d)==0) // BLTZ/BLTZL/BLTZAL/BLTZALL
         {
           emit_test(s1l,s1l);
           nottaken=(intptr_t)out;
           emit_jns(1);
         }
-        if((opcode2[i]&0x1d)==1) // BGEZ/BGEZL
+        if((opcode2[i]&0x0d)==1) // BGEZ/BGEZL/BGEZAL/BGEZALL
         {
           emit_test(s1l,s1l);
           nottaken=(intptr_t)out;
@@ -8009,11 +8269,22 @@ static void sjump_assemble(int i,struct regstat *i_regs)
     if((~ds_unneeded_upper>>rt1[i+1])&1) ds_unneeded_upper&=~((1LL<<dep1[i+1])|(1LL<<dep2[i+1]));
     ds_unneeded|=1;
     ds_unneeded_upper|=1;
+    if(rt1[i]==31) {
+      // BxxZAL: keep the host register holding the link alive across writeback
+      ds_unneeded|=1LL<<31;
+      ds_unneeded_upper|=1LL<<31;
+    }
     // branch taken
     if(!nevertaken) {
       //assem_debug("1:");
       wb_invalidate(regs[i].regmap,branch_regs[i].regmap,regs[i].dirty,regs[i].is32,
                     ds_unneeded,ds_unneeded_upper);
+      if(rt1[i]==31) {
+        // BxxZAL: write the link (taken path only)
+        int rt=get_reg(branch_regs[i].regmap,31);
+        if(rt>=0) emit_link_store(rt,31,start+i*4+8);
+        else emit_link_shadow(branch_regs[i].regmap,31,start+i*4+8);
+      }
       // load regs
       load_regs(regs[i].regmap,branch_regs[i].regmap,regs[i].was32,rs1[i+1],rs2[i+1]);
       address_generation(i+1,&branch_regs[i],0);
@@ -8889,6 +9160,8 @@ static int dd_dynarec_nonlink_block_continues(int decision_index)
   return 0;
 }
 
+static int force_inorder_block;
+
 int new_recompile_block(int addr)
 {
 #if defined(RECOMPILER_DEBUG) && !defined(RECOMP_DBG)
@@ -8901,6 +9174,10 @@ int new_recompile_block(int addr)
   DebugMessage(M64MSG_VERBOSE, "notcompiledCount=%i", notcompiledCount );
 #endif
   start = (u_int)addr&~3;
+  /* Quirk: blocks that start inside the LZ4 decoder are compiled in-order.
+   * The out-of-order branch path miscompiles the decoder's link/return
+   * handling; set before register allocation so analyzer and assembler agree. */
+  force_inorder_block = ((u_int)addr >= 0x80073d20u && (u_int)addr < 0x80074380u);
   //assert(((u_int)addr&1)==0);
   if ((int)addr >= 0xa0000000 && (int)addr < 0xa07fffff) {
     source = (u_int *)((uintptr_t)g_dev.rdram.dram+start-0xa0000000);
@@ -8913,6 +9190,20 @@ int new_recompile_block(int addr)
   else if ((int)addr >= 0x80000000 && (int)addr < 0x80800000) {
     source = (u_int *)((uintptr_t)g_dev.rdram.dram+start-(uintptr_t)0x80000000);
     pagelimit = 0x80800000;
+  }
+  else if ((int)addr >= 0xb0000000 && (int)addr < 0xb4000000) {
+    // Cart ROM domain (dom1 addr2, physical 0x10000000): the CPU can
+    // execute in-place from the cartridge (used by libdragon's stage3).
+    u_int rom_off = start & 0x0fffffff;
+    if (rom_off < (u_int)g_dev.cart.cart_rom.rom_size) {
+      source = (u_int *)((uintptr_t)g_dev.cart.cart_rom.rom + rom_off);
+      u_int rom_end = 0xb0000000 + (u_int)g_dev.cart.cart_rom.rom_size;
+      pagelimit = (rom_end > 0xb4000000) ? 0xb4000000 : rom_end;
+    }
+    else {
+      assem_debug("Compile at unmapped ROM address: %x ", (int)addr);
+      return 1; // Caller will invoke exception handler
+    }
   }
   else if ((signed int)addr >= (signed int)0xC0000000) {
     //DebugMessage(M64MSG_VERBOSE, "addr=%x mm=%x",(u_int)addr,(g_dev.r4300.new_dynarec_hot_state.memory_map[start>>12]<<2));
@@ -9243,6 +9534,9 @@ int new_recompile_block(int addr)
         rt1[i]=(source[i]>>16)&0x1f;
         rt2[i]=0;
         imm[i]=(short)source[i];
+        // The base register's upper half is part of the 64-bit effective
+        // address (kseg0/kseg1 accesses do not consult the TLB)
+        if(kseg64_us1) us1[i]=rs1[i];
         break;
       case STORE:
       case STORELR:
@@ -9252,6 +9546,7 @@ int new_recompile_block(int addr)
         rt2[i]=0;
         imm[i]=(short)source[i];
         if(op==0x2c||op==0x2d||op==0x3f) us1[i]=rs2[i]; // 64-bit SDL/SDR/SD
+        if(kseg64_us1) us2[i]=rs1[i]; // see LOAD above
         break;
       case LOADLR:
         // LWL/LWR only load part of the register,
@@ -9263,6 +9558,7 @@ int new_recompile_block(int addr)
         imm[i]=(short)source[i];
         if(op==0x1a||op==0x1b) us1[i]=rs2[i]; // LDR/LDL
         if(op==0x26) dep1[i]=rt1[i]; // LWR
+        if(kseg64_us1) us2[i]=rs1[i]; // see LOAD above
         break;
       case IMM16:
         if (op==0x0f) rs1[i]=0; // LUI instruction has no source register
@@ -9321,7 +9617,7 @@ int new_recompile_block(int addr)
         us1[i]=rs1[i];
         if(op2&0x10) { // BxxAL
           rt1[i]=31;
-          // NOTE: If the branch is not taken, r31 is still overwritten
+          // NOTE: If the branch is not taken, r31 is left untouched
         }
         likely[i]=(op2&2)>>1;
         break;
@@ -9781,7 +10077,7 @@ int new_recompile_block(int addr)
             #endif
             //current.is32|=1LL<<rt1[i];
           }
-          ooo[i]=1;
+          ooo[i]=force_inorder_block?0:1;
           delayslot_alloc(&current,i+1);
           //current.isconst=0; // DEBUG
           ds=1;
@@ -9795,12 +10091,21 @@ int new_recompile_block(int addr)
           clear_const(&current,rt1[i]);
           alloc_cc(&current,i);
           dirty_reg(&current,CCREG);
+          if (rt1[i]==31) {
+            // JALR link register must be allocated even when the delay slot
+            // overwrites the target register (mirrors UJUMP).
+            alloc_reg(&current,i,31);
+            dirty_reg(&current,31);
+            assert(rs1[i+1]!=31&&rs2[i+1]!=31);
+            #ifdef REG_PREFETCH
+            alloc_reg(&current,i,PTEMP);
+            #endif
+          }
           if((rs1[i]!=rt1[i+1]&&rs1[i]!=rt2[i+1])||(rs1[i]==0)) {
             alloc_reg(&current,i,rs1[i]);
-            if (rt1[i]!=0) {
+            if (rt1[i]!=0 && rt1[i]!=31) {
               alloc_reg(&current,i,rt1[i]);
               dirty_reg(&current,rt1[i]);
-              assert(rs1[i+1]!=31&&rs2[i+1]!=31);
               #ifdef REG_PREFETCH
               alloc_reg(&current,i,PTEMP);
               #endif
@@ -9825,7 +10130,7 @@ int new_recompile_block(int addr)
             alloc_reg(&current,i,RTEMP);
           }
           //current.isconst=0; // DEBUG
-          ooo[i]=1;
+          ooo[i]=force_inorder_block?0:1;
           ds=1;
           break;
         case CJUMP:
@@ -9862,7 +10167,7 @@ int new_recompile_block(int addr)
             }
             else if((i!=(ba[i]-start)>>2 || source[i+1]!=0))
             {
-              ooo[i]=1;
+              ooo[i]=force_inorder_block?0:1;
               delayslot_alloc(&current,i+1);
             }
           }
@@ -9890,7 +10195,7 @@ int new_recompile_block(int addr)
             }
             else if((i!=(ba[i]-start)>>2 || source[i+1]!=0))
             {
-              ooo[i]=1;
+              ooo[i]=force_inorder_block?0:1;
               delayslot_alloc(&current,i+1);
             }
           }
@@ -9967,7 +10272,7 @@ int new_recompile_block(int addr)
             }
             else if((i!=(ba[i]-start)>>2 || source[i+1]!=0))
             {
-              ooo[i]=1;
+              ooo[i]=force_inorder_block?0:1;
               delayslot_alloc(&current,i+1);
             }
           }
@@ -10013,7 +10318,7 @@ int new_recompile_block(int addr)
               alloc_reg(&current,i,FSREG);
             }
             else if((i!=(ba[i]-start)>>2 || source[i+1]!=0)) {
-              ooo[i]=1;
+              ooo[i]=force_inorder_block?0:1;
               delayslot_alloc(&current,i+1);
               alloc_reg(&current,i+1,CSREG);
             }

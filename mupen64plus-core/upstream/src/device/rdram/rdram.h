@@ -28,6 +28,7 @@
 #include "osal/preproc.h"
 
 struct r4300_core;
+struct mi_controller;
 
 enum rdram_registers
 {
@@ -68,6 +69,16 @@ struct rdram
     uint8_t corrupted_handler;
 
     struct r4300_core* r4300;
+
+    /* MI repeat mode (MI_MODE bit 7) expands a CPU store into a repeating
+     * pattern of RepeatCount+1 bytes.  A 64-bit store reaches the 32-bit
+     * DRAM handler as two consecutive calls (upper word first); hold the
+     * first half until the second arrives so the pattern matches the single
+     * 64-bit DBus transfer real hardware sees. */
+    struct mi_controller* mi;
+    int repeat_hold;
+    uint32_t repeat_addr;
+    uint32_t repeat_hi;
 };
 
 static osal_inline uint32_t rdram_reg(uint32_t address)
@@ -83,7 +94,8 @@ static osal_inline uint32_t rdram_dram_address(uint32_t address)
 void init_rdram(struct rdram* rdram,
                 uint32_t* dram,
                 size_t dram_size,
-                struct r4300_core* r4300);
+                struct r4300_core* r4300,
+                struct mi_controller* mi);
 
 void poweron_rdram(struct rdram* rdram);
 

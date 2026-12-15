@@ -24,6 +24,7 @@
 #include "rdp_renderer.hpp"
 #include "luts.hpp"
 #include <cmath>
+#include <cctype>
 
 #ifndef PARALLEL_RDP_SHADER_DIR
 #include "shaders/slangmosh.hpp"
@@ -31,6 +32,70 @@
 
 namespace RDP
 {
+static bool vi_contains_ignore_case(const char *haystack, const char *needle)
+{
+	if (!haystack || !needle)
+		return false;
+	for (const char *h = haystack; *h; h++)
+	{
+		const char *a = h;
+		const char *b = needle;
+		while (*a && *b && std::tolower(static_cast<unsigned char>(*a)) ==
+		                      std::tolower(static_cast<unsigned char>(*b)))
+		{
+			a++;
+			b++;
+		}
+		if (!*b)
+			return true;
+	}
+	return false;
+}
+
+static bool vi_needs_linear_scanout_target(Vulkan::Device *device)
+{
+	const auto &features = device->get_device_features();
+	const auto &props = device->get_gpu_properties();
+	bool turnip = false;
+	if (features.supports_driver_properties)
+	{
+		turnip = vi_contains_ignore_case(features.driver_properties.driverName, "turnip") ||
+		         vi_contains_ignore_case(features.driver_properties.driverInfo, "turnip");
+	}
+	if (!turnip)
+		turnip = vi_contains_ignore_case(props.deviceName, "turnip");
+	if (!turnip)
+		return false;
+
+	/* Turnip v27.0.0-R3 (Mesa 26.99.99) corrupts unrelated GPU allocations when
+	 * copying from tiled/UBWC scanout images. Rendering the final VI scale
+	 * target as a linear image avoids the tiled source copy path. */
+	unsigned major = VK_VERSION_MAJOR(props.driverVersion);
+	unsigned minor = VK_VERSION_MINOR(props.driverVersion);
+	return major > 26 || (major == 26 && minor >= 99);
+}
+
+static Vulkan::ImageHandle vi_create_scanout_image(Vulkan::Device *device, Vulkan::ImageCreateInfo info)
+{
+	if (vi_needs_linear_scanout_target(device))
+	{
+		Vulkan::ImageCreateInfo linear_info = info;
+		linear_info.domain = Vulkan::ImageDomain::LinearHostCached;
+		linear_info.misc |= Vulkan::IMAGE_MISC_LINEAR_IMAGE_IGNORE_DEVICE_LOCAL_BIT;
+		auto image = device->create_image(linear_info);
+		if (image)
+			return image;
+
+		static bool warned_linear_fallback = false;
+		if (!warned_linear_fallback)
+		{
+			warned_linear_fallback = true;
+			LOGW("Failed to create linear Turnip scanout target, falling back to tiled scanout.\n");
+		}
+	}
+	return device->create_image(info);
+}
+
 void VideoInterface::set_device(Vulkan::Device *device_)
 {
 	device = device_;
@@ -778,7 +843,7 @@ Vulkan::ImageHandle VideoInterface::scale_stage(Vulkan::CommandBuffer &cmd, Vulk
 	rt_info.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
 	rt_info.initial_layout = VK_IMAGE_LAYOUT_UNDEFINED;
 	rt_info.misc = Vulkan::IMAGE_MISC_MUTABLE_SRGB_BIT;
-	scale_image = device->create_image(rt_info);
+	scale_image = vi_create_scanout_image(device, rt_info);
 
 	Vulkan::RenderPassInfo rp;
 	rp.color_attachments[0] = &scale_image->get_view();
@@ -1005,7 +1070,7 @@ Vulkan::ImageHandle VideoInterface::downscale_stage(Vulkan::CommandBuffer &cmd, 
 		rt_info.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
 		rt_info.initial_layout = VK_IMAGE_LAYOUT_UNDEFINED;
 		rt_info.misc = Vulkan::IMAGE_MISC_MUTABLE_SRGB_BIT;
-		downscale_image = device->create_image(rt_info);
+		downscale_image = vi_create_scanout_image(device, rt_info);
 
 		cmd.image_barrier(*downscale_image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
 		                  VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0,
@@ -1039,7 +1104,7 @@ Vulkan::ImageHandle VideoInterface::upscale_deinterlace(Vulkan::CommandBuffer &c
 	rt_info.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
 	rt_info.initial_layout = VK_IMAGE_LAYOUT_UNDEFINED;
 	rt_info.misc = Vulkan::IMAGE_MISC_MUTABLE_SRGB_BIT;
-	deinterlaced_image = device->create_image(rt_info);
+	deinterlaced_image = vi_create_scanout_image(device, rt_info);
 
 	Vulkan::RenderPassInfo rp;
 	rp.color_attachments[0] = &deinterlaced_image->get_view();

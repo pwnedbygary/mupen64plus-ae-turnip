@@ -232,6 +232,7 @@ void poweron_rsp(struct rsp_core* sp)
     memset(sp->fifo, 0, SP_DMA_FIFO_SIZE*sizeof(struct sp_dma));
 
     sp->rsp_task_locked = 0;
+    sp->rsp_sint_pending = 0;
     sp->mi->r4300->cp0.interrupt_unsafe_state &= ~INTR_UNSAFE_RSP;
     sp->regs[SP_STATUS_REG] = 1;
     sp->regs[SP_RD_LEN_REG] = 0xff8;
@@ -329,6 +330,7 @@ void do_SP_Task(struct rsp_core* sp)
     uint32_t save_pc = sp->regs2[SP_PC_REG] & ~0xfff;
 
     uint32_t sp_delay_time;
+    uint32_t mi_sp_before = sp->mi->regs[MI_INTR_REG] & MI_INTR_SP;
 
     if (sp->mem[0xfc0/4] == 1)
     {
@@ -386,6 +388,18 @@ void do_SP_Task(struct rsp_core* sp)
 
     sp->rsp_task_locked = 0;
     sp->mi->r4300->cp0.interrupt_unsafe_state &= ~INTR_UNSAFE_RSP;
+    /* The RSP raised SINT during this run by writing MI_INTR_SP directly
+     * (rsp-parallel does this instead of an SP_STATUS SINT write). Only latch a
+     * fresh 0->1 transition: a still-set MI_INTR_SP from a previously raised
+     * interrupt must not generate a second, spurious CPU interrupt. This lets
+     * rsp_interrupt_event raise the interrupt even when libdragon's rspq leaves
+     * INTR_BREAK disabled. */
+    if (!mi_sp_before && (sp->mi->regs[MI_INTR_REG] & MI_INTR_SP))
+        sp->rsp_sint_pending = 1;
+    else if ((sp->regs[SP_STATUS_REG] & (SP_STATUS_SIG5 | SP_STATUS_SIG7)) == (SP_STATUS_SIG5 | SP_STATUS_SIG7) && !(sp->mi->regs[MI_INTR_REG] & MI_INTR_SP)) {
+        /* tiny3d overlay completion (sig5+sig7) without MI SINT */
+        sp->rsp_sint_pending = 1;
+    }
     if ((sp->regs[SP_STATUS_REG] & (SP_STATUS_HALT | SP_STATUS_BROKE)) == 0)
     {
         sp->rsp_task_locked = 1;
@@ -399,8 +413,13 @@ void do_SP_Task(struct rsp_core* sp)
         sp->mi->regs[MI_INTR_REG] &= ~MI_INTR_SP;
     }
 
-    sp->regs[SP_STATUS_REG] &=
-        ~(SP_STATUS_TASKDONE | SP_STATUS_BROKE | SP_STATUS_HALT);
+    /* libdragon uses SP_STATUS_SIG2 (== SP_STATUS_TASKDONE, bit 0x200) as its
+     * rspq syncpoint signal: the RSP sets it together with SINT, and the CPU's
+     * SP interrupt handler reads it to advance __rspq_syncpoints_done. Clearing
+     * it here would erase the signal before that handler runs and rspq_wait
+     * would time out. Only reset the run-state bits; the CPU clears the signal
+     * itself (SP_WSTATUS_CLEAR_SIG_SYNCPOINT). */
+    sp->regs[SP_STATUS_REG] &= ~(SP_STATUS_BROKE | SP_STATUS_HALT);
 }
 
 void rsp_interrupt_event(void* opaque)
@@ -413,10 +432,12 @@ void rsp_interrupt_event(void* opaque)
             SP_STATUS_TASKDONE | SP_STATUS_BROKE | SP_STATUS_HALT;
     }
 
-    if ((sp->regs[SP_STATUS_REG] & SP_STATUS_INTR_BREAK) != 0)
+    if ((sp->regs[SP_STATUS_REG] & SP_STATUS_INTR_BREAK) != 0 ||
+        sp->rsp_sint_pending)
     {
         raise_rcp_interrupt(sp->mi, MI_INTR_SP);
     }
+    sp->rsp_sint_pending = 0;
 }
 
 void rsp_end_of_dma_event(void* opaque)

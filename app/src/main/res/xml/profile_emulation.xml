@@ -727,7 +727,7 @@
             android:key="parallelSuperscaledDither"
             android:title="@string/parallel_superscaling_dithering_title" />
         <paulscode.android.mupen64plusae.preference.StringCheckBoxPreference
-            android:defaultValue="False"
+            android:defaultValue="True"
             android:key="parallelSynchronousRDP"
             android:title="@string/parallel_synchronous_title" />
         <paulscode.android.mupen64plusae.preference.CompatListPreference

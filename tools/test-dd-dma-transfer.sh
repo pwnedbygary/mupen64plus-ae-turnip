@@ -3,14 +3,10 @@
 # tools/tests/rsp-dd-dma-transfer-test.cpp for the case matrix and the
 # docs/P01_DMA_POLICY_LEDGER.md oracle contract).
 #
-# The legacy suite drives the real P03 policy seam to off and pins the
-# documented DD-off behavior (validation D01, D22, D23).
-#
-# Since P04, the corrected suite drives the same seam to on, so production
-# rsp_dma_read takes the corrected arm implementing the P01 policy; both
-# modes are hard gates.  (Before P04 this script tolerated documented
-# corrected-mode XFAILs behind DD_DMA_REQUIRE_CORRECTED=1; that tolerance
-# is gone now that the correction exists.)
+# The production internal RSP DMA path implements Ares/hardware semantics
+# unconditionally (docs/P01_DMA_POLICY_LEDGER.md section 4), independent of
+# the DD runtime policy seam.  The suite runs the same hardware oracle with
+# the seam driven both off ("legacy") and on ("corrected") as hard gates.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -31,4 +27,4 @@ ${CXX:-c++} -std=c++14 -Wall -Wextra -Werror -DPARALLEL_INTEGRATION -DM64P_PLUGI
 
 "$binary" legacy
 "$binary" corrected
-echo "DD DMA transfer tests passed (legacy and corrected policies)"
+echo "DD DMA transfer tests passed (policy seam off and on)"

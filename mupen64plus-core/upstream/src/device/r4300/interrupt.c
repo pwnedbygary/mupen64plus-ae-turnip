@@ -333,6 +333,7 @@ void init_interrupt(struct cp0* cp0)
     add_interrupt_event_count(cp0, COMPARE_INT, 0);
 }
 
+
 void r4300_check_interrupt(struct r4300_core* r4300, uint32_t cause_ip, int set_cause)
 {
     struct node* event;
@@ -340,8 +341,15 @@ void r4300_check_interrupt(struct r4300_core* r4300, uint32_t cause_ip, int set_
     unsigned int* cp0_next_interrupt = r4300_cp0_next_interrupt(&r4300->cp0);
     int* cp0_cycle_count = r4300_cp0_cycle_count(&r4300->cp0);
 
+    /* Only update the interrupt-pending bit. Writing CP0_STATUS (which calls
+     * this) must not alter Cause.ExcCode: the guest's exception handler reads
+     * Cause after clearing EXL, and a pending RCP interrupt here would
+     * otherwise turn an in-flight Coprocessor Unusable exception into an
+     * "interrupt" (ExcCode 0), sending libdragon down its interrupt path and
+     * clearing interrupt_exception_frame. ExcCode is cleared when an
+     * interrupt exception is actually delivered (check_int_handler). */
     if (set_cause) {
-        cp0_regs[CP0_CAUSE_REG] = (cp0_regs[CP0_CAUSE_REG] | cause_ip) & ~CP0_CAUSE_EXCCODE_MASK;
+        cp0_regs[CP0_CAUSE_REG] |= cause_ip;
     }
     else {
         cp0_regs[CP0_CAUSE_REG] &= ~cause_ip;
@@ -376,12 +384,13 @@ void r4300_check_interrupt(struct r4300_core* r4300, uint32_t cause_ip, int set_
 
         }
     }
+
 }
 
 void raise_maskable_interrupt(struct r4300_core* r4300, uint32_t cause_ip)
 {
     uint32_t* cp0_regs = r4300_cp0_regs(&r4300->cp0);
-    cp0_regs[CP0_CAUSE_REG] = (cp0_regs[CP0_CAUSE_REG] | cause_ip) & ~CP0_CAUSE_EXCCODE_MASK;
+    cp0_regs[CP0_CAUSE_REG] |= cause_ip;
 
     if (!(cp0_regs[CP0_STATUS_REG] & cp0_regs[CP0_CAUSE_REG] & UINT32_C(0xff00))) {
         return;
@@ -391,6 +400,8 @@ void raise_maskable_interrupt(struct r4300_core* r4300, uint32_t cause_ip)
         return;
     }
 
+    /* This is an interrupt exception: it has no exception code. */
+    cp0_regs[CP0_CAUSE_REG] &= ~CP0_CAUSE_EXCCODE_MASK;
     exception_general(r4300);
 }
 
@@ -414,7 +425,23 @@ void compare_int_handler(void* opaque)
 
 void check_int_handler(void* opaque)
 {
-    exception_general((struct r4300_core*)opaque);
+    struct r4300_core* r4300 = (struct r4300_core*)opaque;
+    uint32_t* cp0_regs = r4300_cp0_regs(&r4300->cp0);
+
+    /* The event was queued while interrupts were enabled; it may fire after
+     * an exception raised EXL (e.g. a nested Coprocessor Unusable) or after
+     * the guest disabled IE. Delivering it then would take a spurious nested
+     * interrupt and overwrite EPC/BadVAddr of the in-flight exception. */
+    if ((cp0_regs[CP0_STATUS_REG] & (CP0_STATUS_IE | CP0_STATUS_EXL | CP0_STATUS_ERL)) != CP0_STATUS_IE) {
+        return;
+    }
+    if (!(cp0_regs[CP0_STATUS_REG] & cp0_regs[CP0_CAUSE_REG] & UINT32_C(0xFF00))) {
+        return;
+    }
+
+    /* This is an interrupt exception: it has no exception code. */
+    cp0_regs[CP0_CAUSE_REG] &= ~CP0_CAUSE_EXCCODE_MASK;
+    exception_general(r4300);
 }
 
 /* Special interrupt is a fake interrupt which porpose is

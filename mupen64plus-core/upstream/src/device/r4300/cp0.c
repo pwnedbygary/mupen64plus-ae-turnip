@@ -124,6 +124,7 @@ int* r4300_cp0_cycle_count(struct cp0* cp0)
 }
 
 
+
 int check_cop1_unusable(struct r4300_core* r4300)
 {
     uint32_t* cp0_regs = r4300_cp0_regs(&r4300->cp0);
@@ -302,19 +303,28 @@ void exception_general(struct r4300_core* r4300)
     uint32_t* cp0_regs = r4300_cp0_regs(&r4300->cp0);
 
     cp0_update_count(r4300);
+
+    /* Only the first exception updates EPC and Cause.BD. When EXL is already
+     * set (a nested exception, e.g. libdragon's Coprocessor Unusable raised
+     * from inside its interrupt handler), the R4300 keeps the original EPC
+     * and BD; overwriting them makes the nested handler return to the wrong
+     * instruction. This matches ares/gopher64. */
+    if (!(cp0_regs[CP0_STATUS_REG] & CP0_STATUS_EXL))
+    {
+        cp0_regs[CP0_EPC_REG] = *r4300_pc(r4300);
+
+        if (r4300->delay_slot == 1 || r4300->delay_slot == 3)
+        {
+            cp0_regs[CP0_CAUSE_REG] |= CP0_CAUSE_BD;
+            cp0_regs[CP0_EPC_REG] -= 4;
+        }
+        else
+        {
+            cp0_regs[CP0_CAUSE_REG] &= ~CP0_CAUSE_BD;
+        }
+    }
+
     cp0_regs[CP0_STATUS_REG] |= CP0_STATUS_EXL;
-
-    cp0_regs[CP0_EPC_REG] = *r4300_pc(r4300);
-
-    if (r4300->delay_slot == 1 || r4300->delay_slot == 3)
-    {
-        cp0_regs[CP0_CAUSE_REG] |= CP0_CAUSE_BD;
-        cp0_regs[CP0_EPC_REG] -= 4;
-    }
-    else
-    {
-        cp0_regs[CP0_CAUSE_REG] &= ~CP0_CAUSE_BD;
-    }
 
     generic_jump_to(r4300, UINT32_C(0x80000180));
 

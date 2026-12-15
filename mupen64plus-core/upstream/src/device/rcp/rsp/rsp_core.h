@@ -97,6 +97,7 @@ struct rsp_core
     uint32_t regs[SP_REGS_COUNT];
     uint32_t regs2[SP_REGS2_COUNT];
     uint32_t rsp_task_locked;
+    uint32_t rsp_sint_pending; /* RSP raised SINT (MI_INTR_SP) during doRspCycles */
 
     struct mi_controller* mi;
     struct rdp_core* dp;
