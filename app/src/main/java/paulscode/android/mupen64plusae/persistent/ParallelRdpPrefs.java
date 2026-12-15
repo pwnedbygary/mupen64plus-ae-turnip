@@ -59,7 +59,9 @@ public class ParallelRdpPrefs {
         upscaling = getSafeInt( emulationProfile, "parallelUpscaling", 1);
         ssReadbacks = emulationProfile.get( "parallelSuperscaledReads", "False" ).equals( "True" );
         ssDither = emulationProfile.get( "parallelSuperscaledDither", "True" ).equals( "True" );
-        synchronous = emulationProfile.get( "parallelSynchronousRDP", "False" ).equals( "True" );
+        // Default to synchronous RDP (matches the native plugin default); the
+        // asynchronous path can race RDRAM coherency and drop geometry on Turnip.
+        synchronous = emulationProfile.get( "parallelSynchronousRDP", "True" ).equals( "True" );
         deinterlace = getSafeInt( emulationProfile, "parallelDeinterlaceMode", 0);
         overscanCrop = getSafeInt( emulationProfile, "parallelCropOverscan", 0);
         viAntiAliasing = emulationProfile.get( "parallelVIAA", "True" ).equals( "True" );
