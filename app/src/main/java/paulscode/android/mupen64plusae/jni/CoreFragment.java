@@ -598,8 +598,8 @@ public class CoreFragment extends Fragment implements CoreServiceListener, CoreS
     }
 
     /**
-     * @return true when hardcore forbids this speed request (anything but normal speed). The deny
-     * toast has already been shown and the core forced back to baseline by the service.
+     * @return true when hardcore forbids this speed request (slow motion). The deny toast has
+     * already been shown by the service.
      */
     private boolean blockedByRaHardcoreSpeed(int speed)
     {

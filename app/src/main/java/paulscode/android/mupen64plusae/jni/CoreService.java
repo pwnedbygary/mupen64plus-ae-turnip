@@ -480,7 +480,7 @@ public class CoreService extends Service implements CoreInterface.OnFpsChangedLi
     {
         if (!mUsingNetplay) {
             boolean state = mCoreInterface.emuGetFramelimiter();
-            if (!RaHardcoreRules.isFramelimiterToggleAllowed(state) && blockIfRaHardcoreSpeedControl()) {
+            if (!RaHardcoreRules.isFramelimiterToggleAllowed(state) && blockIfRaHardcoreSpeedControl(R.string.ra_hardcoreAudioSyncBlocked)) {
                 return;
             }
             mCoreInterface.emuSetFramelimiter( !state );
@@ -538,30 +538,28 @@ public class CoreService extends Service implements CoreInterface.OnFpsChangedLi
     }
 
     /**
-     * Blocks a speed request that hardcore mode forbids (anything but normal speed), notifying the
-     * player and forcing the core back to baseline. Package-private so the UI can ask before
-     * changing its speed state.
+     * Blocks a speed request that hardcore mode forbids (slow motion), notifying the player.
+     * Package-private so the UI can ask before changing its speed state.
      * @return true if blocked.
      */
     boolean blockIfRaHardcoreSpeed(int speed)
     {
         if (!RaHardcoreRules.isSpeedAllowed(speed) && isRaHardcore()) {
-            Notifier.showToast(getApplicationContext(), R.string.ra_hardcoreSpeedBlocked);
-            mCoreInterface.emuSetSpeed( CoreFragment.BASELINE_SPEED );
+            Notifier.showToast(getApplicationContext(), R.string.ra_hardcoreSlowMotionBlocked);
             return true;
         }
         return false;
     }
 
     /**
-     * Blocks a speed control that hardcore mode forbids (frame limiter toggle, frame advance),
-     * notifying the player.
+     * Blocks a speed control that hardcore mode forbids, such as frame advance or enabling audio
+     * sync, notifying the player.
      * @return true if blocked.
      */
-    private boolean blockIfRaHardcoreSpeedControl()
+    private boolean blockIfRaHardcoreSpeedControl(int messageId)
     {
         if (isRaHardcore()) {
-            Notifier.showToast(getApplicationContext(), R.string.ra_hardcoreSpeedBlocked);
+            Notifier.showToast(getApplicationContext(), messageId);
             return true;
         }
         return false;
@@ -585,7 +583,7 @@ public class CoreService extends Service implements CoreInterface.OnFpsChangedLi
 
     void advanceFrame()
     {
-        if (mUsingNetplay || blockIfRaHardcoreSpeedControl()) {
+        if (mUsingNetplay || blockIfRaHardcoreSpeedControl(R.string.ra_hardcoreFrameAdvanceBlocked)) {
             return;
         }
         mCoreInterface.emuAdvanceFrame();

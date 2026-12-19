@@ -13,11 +13,11 @@ public class RaHardcoreRulesTest {
     }
 
     @Test
-    public void fasterSpeedsAreRefused() {
-        assertFalse(RaHardcoreRules.isSpeedAllowed(101));
-        assertFalse(RaHardcoreRules.isSpeedAllowed(110));
-        assertFalse(RaHardcoreRules.isSpeedAllowed(250));
-        assertFalse(RaHardcoreRules.isSpeedAllowed(300));
+    public void fasterSpeedsAreAllowed() {
+        assertTrue(RaHardcoreRules.isSpeedAllowed(101));
+        assertTrue(RaHardcoreRules.isSpeedAllowed(110));
+        assertTrue(RaHardcoreRules.isSpeedAllowed(250));
+        assertTrue(RaHardcoreRules.isSpeedAllowed(300));
     }
 
     @Test

@@ -25,10 +25,11 @@ token-handling items and the remaining device-verification gaps.
 - Overwrite confirmation was skipped when hardcore would deny the save: the UI asked the service
   via `blockIfRaHardcore()` before prompting. Hardcore no longer denies saves, so that check and
   the method are gone (see "Save states and Resume under hardcore").
-- Speed is locked under hardcore: `RaHardcoreRules.isSpeedAllowed` allows only 100%, so slow
-  motion is refused as well as fast-forward; `CoreService.blockIfRaHardcoreSpeed` forces the
-  core back to baseline and the UI does not flip its speed state; toast
-  `ra_hardcoreSpeedBlocked` (see "Speed lock under hardcore").
+- Hardcore speed rules (updated 2026-12-19): `RaHardcoreRules.isSpeedAllowed` allows fast-forward
+  (>=100%) and refuses slow motion (<100%); frame advance and audio sync stay refused;
+  `CoreService` no longer forces the core back to baseline when a slow request is refused; the
+  notices are `ra_hardcoreSlowMotionBlocked`, `ra_hardcoreFrameAdvanceBlocked` and
+  `ra_hardcoreAudioSyncBlocked` (see "Speed rules after allowing fast-forward (2026-12-19)").
 - Announcement TOCTOU removed: `CoreService.saveState(filename, overwriting)` takes the
   overwrite decision from the UI instead of re-checking `exists()`.
 - Dead `LOAD_STATE_*` constants and `getLoadGameState()` removed (no callers; ABORTED is not
@@ -353,6 +354,8 @@ tried before the password.
 Issue: https://github.com/pwnedbygary/mupen64plus-ae-turnip/issues/15 (stays open).
 
 ### Issue #15 status (v340)
+- SUPERSEDED (2026-12-19): the v340 note below says hardcore refuses fast-forward; fast-forward is
+  now allowed (see "Speed rules after allowing fast-forward (2026-12-19)").
 - Fixed in code, collected in v340 (version code 340; PR #19, merged as `665e56c0d`):
   achievements that read the game's memory unlock again, in hardcore and in softcore
   ("Memory reads"); hardcore mode refuses fast-forward, slow motion, frame advance and audio
@@ -862,6 +865,8 @@ Issue: https://github.com/pwnedbygary/mupen64plus-ae-turnip/issues/15 (stays ope
 - Not yet verified on device: neither case is easy to cause there.
 
 ### Speed lock under hardcore
+- SUPERSEDED (2026-12-19): fast-forward is now allowed; the current rule is in "Speed rules after
+  allowing fast-forward". The observations below record the earlier speed lock.
 - OBSERVED: `RaHardcoreRules.isSpeedAllowed` allows only 100%, so slow motion is refused as well as
   fast-forward (the old rule refused only speeds above 100%). `CoreService.blockIfRaHardcoreSpeed`
   replaces `blockIfRaHardcoreFastForward`. A request for 100% is never refused, so a session that
@@ -891,6 +896,26 @@ Issue: https://github.com/pwnedbygary/mupen64plus-ae-turnip/issues/15 (stays ope
   `3.0.338 017e3557`). DERIVED (in that section): hardcore turned the limiter on when the session
   started. Not yet verified on device: slow speeds and frame advance in either mode, and
   switching the limiter off in softcore.
+
+### Speed rules after allowing fast-forward (2026-12-19)
+- REFERENCE (compliance page at `RetroAchievements/docs` `9c7b2a9205`, read 2026-12-19, section B):
+  "Slowdown and frame advance are disabled in hardcore." Fast-forward is not listed; section G's
+  auto-fail criterion names only rewind/slo-mo/frame advance. The earlier speed lock therefore
+  over-blocked fast-forward.
+- OBSERVED: `RaHardcoreRules.isSpeedAllowed` now allows 100% and above and refuses speeds below
+  100%. `CoreService.blockIfRaHardcoreSpeed` refuses slowdown with "Hardcore mode: slow motion is
+  disabled" and no longer forces the core back to baseline, so a refused slow request leaves an
+  already-allowed fast-forward speed and the UI state unchanged. Frame advance shows "Hardcore
+  mode: frame advance is disabled"; switching the limiter to audio sync still shows "Hardcore
+  mode: audio sync is disabled" (`RaHardcoreRules.isFramelimiterToggleAllowed` unchanged).
+- OBSERVED (host JVM): `RaHardcoreRulesTest` asserts 100/101/110/250/300 allowed, 99/90/10
+  refused, and the limiter toggle rule unchanged; `./gradlew --no-daemon
+  :app:testDebugUnitTest --rerun` passed (all unit tests, BUILD SUCCESSFUL).
+- OBSERVED (host build): `./gradlew --no-daemon :app:assembleDebug` passed (417 tasks, BUILD
+  SUCCESSFUL in 1m 32s; warnings only in existing app, vendored and plugin sources).
+- README and the hardcore setting summary now say fast-forward is allowed. Not yet verified on
+  device: fast-forward toggle, fast-forward button and Game speed prompt in hardcore; slowdown
+  and frame advance refusal; audio sync toggle refusal.
 
 ### Hardcore session start
 - OBSERVED: `startRetroAchievements()` returns at once on every start command after the
@@ -2205,11 +2230,13 @@ Issue: https://github.com/pwnedbygary/mupen64plus-ae-turnip/issues/15 (stays ope
   and a Game Boy save with a clock after its RAM used through the Transfer Pak.
 
 ### Compliance checklist
-Each requirement of RetroAchievements' compliance page (revision `361119b677dc`) and its state on
-this branch. MET means the code and the host checks meet it, as DERIVED from the evidence cited
-here or in the section named; that section also lists what is still to be checked on a device.
-OPEN means it was not checked. USER means it needs the maintainer, outside the code. N/A means it
-does not apply to this app.
+Each requirement of RetroAchievements' compliance page
+(`RetroAchievements/docs` `9c7b2a920586b6937b053da0b67c58ac70f39f07`, read 2026-12-19) and its
+state on this branch. The earlier checklist used revision `361119b677dc`; Section D and the
+submission guidance changed since then (noted below). MET means the code and the host checks meet
+it, as DERIVED from the evidence cited here or in the section named; that section also lists what
+is still to be checked on a device. OPEN means it was not checked. USER means it needs the
+maintainer, outside the code. N/A means it does not apply to this app.
 
 A. RetroAchievements features
 - MET (UI visibility): the in-game menu opens the achievement list (see "In-game achievement
@@ -2292,8 +2319,8 @@ B. Hardcore rules
   verified on device: a hardcore session of one of these games should log the line above and show
   the notice once, and a casual, resumed or netplay session, or a game without codes, neither.
 - N/A (rewind): OBSERVED: no file in the app's or the core's sources mentions rewind.
-- MET (slowdown and frame advance): every speed other than 100% and frame advance are refused
-  (see "Speed lock under hardcore").
+- MET (slowdown and frame advance): slowdown (<100%) and frame advance are refused; fast-forward
+  (>=100%) is allowed (see "Speed rules after allowing fast-forward (2026-12-19)").
 - MET (loading save states): refused under hardcore, while creating save states is allowed (see
   "Save states and Resume under hardcore").
 - MET (rich presence and leaderboards cannot be disabled): OBSERVED: the app has no setting to
@@ -2324,20 +2351,27 @@ B. Hardcore rules
 
 C. Identity and integrity of the client
 - MET (user agent): see "User-Agent". USER: the approval request must disclose the two earlier
-  User-Agents recorded there.
+  User-Agents recorded there; the concise draft is in `docs/RA_HARDCORE_SUBMISSION.md`.
 
 D. Eligibility timeline
-- MET: REFERENCE: section D also counts "the parent emulator it is forked from". OBSERVED: the
-  app is a fork of Mupen64Plus-AE (`README.md:8`), whose history in this repository starts with an
-  import on 2012-05-05 (`8772620d5`) and carries the release tags `1.9` and `1.9.2`, on commits of
-  2012-05-06 and 2012-05-07 that are ancestors of this branch. USER: the approval request should
-  name the parent and its first public release.
+- USER (timing): OBSERVED (GitHub API, read 2026-12-19): this fork's repository was created
+  2026-08-18 and its first public release, v335, was published 2026-08-20
+  (https://github.com/pwnedbygary/mupen64plus-ae-turnip/releases/tag/v335). The earlier page
+  revision `361119b677dc` counted "the parent emulator it is forked from": Mupen64Plus-AE, whose
+  history in this repository starts with an import on 2012-05-05 (`8772620d5`) and carries release
+  tags `1.9` and `1.9.2` (May 2012). The current page (read 2026-12-19) instead says the emulator
+  "as well as new forks" must have been publicly available for at least 6 months; under that
+  wording the earliest date is 2027-02-20. The submission draft names both dates.
 
 E. Defaults and UX
-- MET: OBSERVED: softcore is the default (`preferences_ra.xml:31-36`), and hardcore is one
-  checkbox on the same RetroAchievements screen as the sign-in, whose summary says what it
-  disables (`preferences_ra.xml:7-37`; `strings.xml:330-331`). Each session shows its mode once
-  the game's achievements load (see "On-screen notices").
+- MET (defaults): OBSERVED: softcore is the default (`preferences_ra.xml:31-36`), and hardcore is
+  one checkbox on the same RetroAchievements screen as the sign-in, whose summary says what it
+  disables (`preferences_ra.xml:7-37`; `strings.xml`). Each session shows its mode once the
+  game's achievements load (see "On-screen notices").
+- USER (pre-approval guidance): the current page's submission section advises hiding or disabling
+  hardcore in public releases until the client is approved; releases through v344 expose the
+  hardcore checkbox and show the server's "Unknown Emulator" warning until approval. This is a
+  maintainer product decision, noted in `docs/RA_HARDCORE_SUBMISSION.md`.
 
 F. Transparency and legality
 - N/A (monetization): OBSERVED: neither the app's sources nor its Gradle files use a billing or
@@ -2396,11 +2430,15 @@ G. Auto-fail criteria: each is covered under B, C or F above.
 H. Banned emulators
 - N/A: the page bans only Afterplay.
 
-The privacy policy and the license page are published (see F). Before applying, the maintainer
-must settle the USER items under F, run the device checks the sections above list, and send the
-approval request to RetroAchievements; the page names no contact for it. The request must
-disclose `Mupen64PlusAE` and `Mupen64PlusAE/3.0 (Android)` (see "User-Agent") and should name the
-parent and its first public release (see D).
+The privacy policy and the license page are published (see F). The current page gives the
+submission process (read 2026-12-19): send a concise on-site direct message to RAdmin
+(<https://retroachievements.org/messages/create?to=RAdmin>), not a GitHub issue or Discord post,
+with links, public-availability dates, exact User-Agent, minimum version and prior User-Agents,
+privacy/license links and any monetization disclosure. The draft is
+`docs/RA_HARDCORE_SUBMISSION.md`. Before sending, settle the USER items under F, run the device
+checks the sections above list, publish the release containing these changes and fill its
+version/tag/date into the draft. It must disclose `Mupen64PlusAE` and `Mupen64PlusAE/3.0 (Android)`
+(see "User-Agent"); it also names the parent Mupen64Plus-AE and its first public release (see D).
 
 ### Open items (not fixed here)
 - REFERENCE (AOSP `android-14.0.0_r1`, `NotificationManagerService.java`): Android refuses a new

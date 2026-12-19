@@ -7,13 +7,13 @@ final class RaHardcoreRules {
     }
 
     /**
-     * Normal speed must stay allowed: requesting it is how a session that is off normal speed
-     * returns to it.
+     * Fast-forward is allowed; slow motion is not. Requesting normal speed must stay allowed: it
+     * is how a session that is off normal speed returns to it.
      *
      * @return true if hardcore mode allows running at {@code speed} percent of normal speed.
      */
     static boolean isSpeedAllowed(int speed) {
-        return speed == CoreFragment.BASELINE_SPEED;
+        return speed >= CoreFragment.BASELINE_SPEED;
     }
 
     /**

@@ -97,7 +97,7 @@ This is what lets the Cart Hack **work and save**, despite placing writable Expa
 - **Driver benchmark mode** — toggleable timed benchmark that measures average FPS to compare Turnip against system drivers.
 - **ParaLLEl-RDP** Vulkan renderer with upscaling, texture filtering, and modern RDP accuracy.
 - **All classic plugins**: GLideN64, glide64mk2, GLN64, Rice, Angrylion, plus HLE/cxd4/parallel RSPs.
-- **RetroAchievements** — sign in from the app, see unlocks, server problems, the session's mode, active challenges, achievement progress and leaderboard attempts on screen while you play and open the game's achievement list from the in-game menu, with unlocks and leaderboard entries made offline sent after the next sign-in and hardcore mode enforced on loading save states and slots, cheats, GameShark and game speed (normal speed only: no fast-forward, slow motion, frame advance or audio sync; resumed games and netplay run in casual mode).
+- **RetroAchievements** — sign in from the app, see unlocks, server problems, the session's mode, active challenges, achievement progress and leaderboard attempts on screen while you play and open the game's achievement list from the in-game menu, with unlocks and leaderboard entries made offline sent after the next sign-in and hardcore mode enforced on loading save states and slots, cheats, GameShark, slow motion, frame advance and audio sync (fast-forward is allowed; resumed games and netplay run in casual mode).
 - **Netplay, profiles and archives**: Local and room-based netplay, touchscreen/controller profiles, and zip ROM support (7z on Android 7.0 or newer).
 - **In-app update checker** — checks for new releases directly from GitHub and notifies you when an update is available.
 
